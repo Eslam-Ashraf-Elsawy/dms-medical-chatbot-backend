@@ -9,6 +9,7 @@ from models.db_schemes.hospital import (
     HospitalGroup,
     Specialization,
 )
+from models.db_schemes.rag import RetrievedDocument
 
 __all__ = [
     "Base",
@@ -19,5 +20,6 @@ __all__ = [
     "ChatSession",
     "Doctor",
     "HospitalGroup",
+    "RetrievedDocument",
     "Specialization",
 ]

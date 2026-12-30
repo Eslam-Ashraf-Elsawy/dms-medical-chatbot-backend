@@ -1,6 +1,6 @@
+import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse
-import sqlalchemy as sa
 
 from helpers.config import Settings, get_settings
 
@@ -22,7 +22,7 @@ async def welcome(app_settings: Settings = Depends(get_settings)):
 @base_router.get("/health")
 @base_router.get("/api/v1/health")
 async def health_check(request: Request):
-    """Liveness & readiness check verifying database connectivity and active compute profile."""
+    """Liveness & readiness check verifying database, Qdrant vector DB, and active compute profile."""
     settings = request.app.state.settings
     compute_profile = request.app.state.compute_profile
 
@@ -34,16 +34,30 @@ async def health_check(request: Request):
     except Exception:
         db_ok = False
 
-    status_code = status.HTTP_200_OK if db_ok else status.HTTP_503_SERVICE_UNAVAILABLE
+    qdrant_ok = False
+    try:
+        vdb = getattr(request.app.state, "vectordb_client", None)
+        if vdb and vdb.client is not None:
+            vdb.list_all_collections()
+            qdrant_ok = True
+    except Exception:
+        qdrant_ok = False
+
+    all_ok = db_ok and qdrant_ok
+    status_code = status.HTTP_200_OK if all_ok else status.HTTP_503_SERVICE_UNAVAILABLE
     return JSONResponse(
         status_code=status_code,
         content={
-            "status": "ok" if db_ok else "degraded",
+            "status": "ok" if all_ok else "degraded",
             "app_name": settings.APP_NAME,
             "app_version": settings.APP_VERSION,
             "database": {
                 "dialect": settings.db_dialect,
                 "connected": db_ok,
+            },
+            "vectordb": {
+                "backend": settings.VECTOR_DB_BACKEND,
+                "connected": qdrant_ok,
             },
             "compute": {
                 "requested_mode": compute_profile.requested_mode,

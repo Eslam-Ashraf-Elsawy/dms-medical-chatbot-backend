@@ -48,8 +48,8 @@ class Settings(BaseSettings):
     HF_TOKEN: Optional[str] = None
 
     # ========================= Embeddings =========================
-    EMBEDDING_BACKEND: str = "LOCAL_HF"
-    EMBEDDING_MODEL_ID: str = "intfloat/multilingual-e5-small"
+    EMBEDDING_BACKEND: str = "LOCAL_FASTEMBED"
+    EMBEDDING_MODEL_ID: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     EMBEDDING_MODEL_SIZE: int = 384
 
     # ========================= Voice Input =========================
