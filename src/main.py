@@ -1,9 +1,9 @@
-from contextlib import asynccontextmanager
 import logging
+from contextlib import asynccontextmanager
 
+import sqlalchemy as sa
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-import sqlalchemy as sa
 
 from helpers.compute import resolve_compute_profile
 from helpers.config import get_settings
@@ -15,6 +15,9 @@ from helpers.middleware import (
 from models.database import build_async_engine, build_session_factory
 from models.db_schemes import Base
 from routes.base import base_router
+from scripts.seed_and_index import seed_hospital_database
+from stores.llm.providers.LocalFastEmbedProvider import LocalFastEmbedProvider
+from stores.vectordb.VectorDBProviderFactory import VectorDBProviderFactory
 
 logger = logging.getLogger("dms_medical")
 
@@ -38,6 +41,23 @@ async def lifespan(app: FastAPI):
     async with engine.connect() as conn:
         await conn.execute(sa.text("SELECT 1"))
 
+    await seed_hospital_database(session_factory)
+
+    embedding_client = LocalFastEmbedProvider(
+        device=compute_profile.embedding_device,
+        cache_dir=settings.MODEL_CACHE_DIR,
+        default_input_max_characters=settings.INPUT_DEFAULT_MAX_CHARACTERS,
+    )
+    embedding_client.set_embedding_model(
+        model_id=settings.EMBEDDING_MODEL_ID,
+        embedding_size=settings.EMBEDDING_MODEL_SIZE,
+    )
+    app.state.embedding_client = embedding_client
+
+    vectordb_client = VectorDBProviderFactory(settings).create(settings.VECTOR_DB_BACKEND)
+    vectordb_client.connect()
+    app.state.vectordb_client = vectordb_client
+
     logger.info(
         "Initialized %s | db=%s | device=%s | llm=%s (%s) | embed=%s | whisper=%s (%s)",
         settings.APP_NAME,
@@ -52,8 +72,9 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    vectordb_client.disconnect()
     await engine.dispose()
-    logger.info("Disposed database engine cleanly.")
+    logger.info("Disposed database and vector store cleanly.")
 
 
 def create_app() -> FastAPI:

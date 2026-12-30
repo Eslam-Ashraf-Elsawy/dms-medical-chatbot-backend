@@ -1,0 +1,444 @@
+{
+  "hospital_group": {
+    "code": "nilecare",
+    "name_en": "NileCare Medical Group",
+    "name_ar": "مجموعة نايل كير الطبية",
+    "description_en": "Multi-branch healthcare network offering outpatient consultations, diagnostics, and specialized medical care across Egypt and Saudi Arabia.",
+    "description_ar": "شبكة رعاية صحية متعددة الفروع تقدم الاستشارات الطبية والفحوصات والرعاية التخصصية في مصر والمملكة العربية السعودية."
+  },
+  "specializations": [
+    {
+      "code": "cardiology",
+      "name_en": "Cardiology",
+      "name_ar": "أمراض القلب والأوعية الدموية",
+      "aliases": ["cardiology", "cardiologist", "heart", "chest pain", "قلب", "القلب", "امراض القلب", "أوعية دموية"]
+    },
+    {
+      "code": "neurology",
+      "name_en": "Neurology",
+      "name_ar": "المخ والأعصاب",
+      "aliases": ["neurology", "neurologist", "neuro", "brain", "migraine", "أعصاب", "مخ وأعصاب", "المخ والاعصاب", "صداع"]
+    },
+    {
+      "code": "orthopedics",
+      "name_en": "Orthopedics",
+      "name_ar": "العظام والمفاصل",
+      "aliases": ["orthopedics", "orthopedic", "ortho", "bones", "joints", "spine", "عظام", "العظام", "مفاصل", "العمود الفقري"]
+    },
+    {
+      "code": "dermatology",
+      "name_en": "Dermatology",
+      "name_ar": "الأمراض الجلدية",
+      "aliases": ["dermatology", "dermatologist", "skin", "rash", "eczema", "جلدية", "الجلدية", "امراض جلدية", "بشرة"]
+    },
+    {
+      "code": "internal_medicine",
+      "name_en": "Internal Medicine",
+      "name_ar": "الباطنة العامة",
+      "aliases": ["internal medicine", "internist", "general medicine", "fever", "باطنة", "الباطنة", "الباطنة العامة", "طب باطني"]
+    },
+    {
+      "code": "pediatrics",
+      "name_en": "Pediatrics",
+      "name_ar": "طب الأطفال",
+      "aliases": ["pediatrics", "pediatrician", "children", "kids", "أطفال", "اطفال", "طب الاطفال", "عيادة الاطفال"]
+    },
+    {
+      "code": "pulmonology",
+      "name_en": "Pulmonology",
+      "name_ar": "الصدر والجهاز التنفسي",
+      "aliases": ["pulmonology", "pulmonologist", "chest", "lungs", "asthma", "breathing", "صدر", "الصدر", "جهاز تنفسي", "تنفس"]
+    },
+    {
+      "code": "ent",
+      "name_en": "ENT",
+      "name_ar": "الأنف والأذن والحنجرة",
+      "aliases": ["ent", "ear nose throat", "otolaryngology", "sinus", "أنف وأذن", "انف واذن وحنجرة", "حنجرة", "جيوب انفية"]
+    },
+    {
+      "code": "ophthalmology",
+      "name_en": "Ophthalmology",
+      "name_ar": "طب العيون",
+      "aliases": ["ophthalmology", "ophthalmologist", "eye", "vision", "عيون", "العيون", "رمد", "طب العيون"]
+    },
+    {
+      "code": "gastroenterology",
+      "name_en": "Gastroenterology",
+      "name_ar": "الجهاز الهضمي والكبد",
+      "aliases": ["gastroenterology", "gastro", "stomach", "digestive", "جهاز هضمي", "معدة", "باطنة وجهاز هضمي", "قولون"]
+    }
+  ],
+  "branches": [
+    {
+      "code": "cairo",
+      "name_en": "Cairo",
+      "name_ar": "القاهرة",
+      "city_en": "Cairo",
+      "city_ar": "القاهرة",
+      "address_en": "42 Abbas El-Akkad St., Nasr City, Cairo",
+      "address_ar": "42 شارع عباس العقاد، مدينة نصر، القاهرة",
+      "phone": "+20-2-2401-1100",
+      "aliases": ["cairo", "nasr city", "القاهرة", "القاهره", "فرع القاهرة", "مدينة نصر"],
+      "specializations": [
+        "cardiology",
+        "neurology",
+        "orthopedics",
+        "dermatology",
+        "internal_medicine",
+        "pediatrics",
+        "pulmonology",
+        "ent",
+        "ophthalmology",
+        "gastroenterology"
+      ]
+    },
+    {
+      "code": "alexandria",
+      "name_en": "Alexandria",
+      "name_ar": "الإسكندرية",
+      "city_en": "Alexandria",
+      "city_ar": "الإسكندرية",
+      "address_en": "18 Fawzi Moaz St., Smouha, Alexandria",
+      "address_ar": "18 شارع فوزي معاذ، سموحة، الإسكندرية",
+      "phone": "+20-3-420-8800",
+      "aliases": ["alexandria", "alex", "smouha", "الإسكندرية", "الاسكندرية", "اسكندرية", "سموحة"],
+      "specializations": [
+        "cardiology",
+        "neurology",
+        "orthopedics",
+        "dermatology",
+        "pediatrics",
+        "internal_medicine"
+      ]
+    },
+    {
+      "code": "new_cairo",
+      "name_en": "New Cairo",
+      "name_ar": "القاهرة الجديدة",
+      "city_en": "New Cairo",
+      "city_ar": "القاهرة الجديدة",
+      "address_en": "North 90th St., Medical Park, 5th Settlement, New Cairo",
+      "address_ar": "شارع التسعين الشمالي، التجمع الخامس، القاهرة الجديدة",
+      "phone": "+20-2-2618-4400",
+      "aliases": ["new cairo", "5th settlement", "tagamoa", "القاهرة الجديدة", "التجمع", "التجمع الخامس"],
+      "specializations": [
+        "cardiology",
+        "neurology",
+        "orthopedics",
+        "dermatology",
+        "internal_medicine",
+        "pediatrics",
+        "ophthalmology",
+        "gastroenterology"
+      ]
+    },
+    {
+      "code": "riyadh",
+      "name_en": "Riyadh",
+      "name_ar": "الرياض",
+      "city_en": "Riyadh",
+      "city_ar": "الرياض",
+      "address_en": "King Fahd Rd., Al Olaya District, Riyadh",
+      "address_ar": "طريق الملك فهد، حي العليا، الرياض",
+      "phone": "+966-11-460-9900",
+      "aliases": ["riyadh", "olaya", "الرياض", "فرع الرياض", "العليا"],
+      "specializations": [
+        "cardiology",
+        "neurology",
+        "orthopedics",
+        "internal_medicine",
+        "pulmonology",
+        "ent",
+        "pediatrics"
+      ]
+    }
+  ],
+  "doctors": [
+    {
+      "code": "doc_sarah_hassan",
+      "branch": "cairo",
+      "specialization": "neurology",
+      "name_en": "Dr. Sarah Hassan",
+      "name_ar": "د. سارة حسن",
+      "title_en": "Consultant Neurologist",
+      "title_ar": "استشاري المخ والأعصاب",
+      "aliases": ["sarah", "sarah hassan", "dr sarah", "سارة", "ساره", "سارة حسن", "د. سارة"],
+      "available_days": ["Sunday", "Tuesday", "Thursday"]
+    },
+    {
+      "code": "doc_tarek_mansour",
+      "branch": "cairo",
+      "specialization": "neurology",
+      "name_en": "Dr. Tarek Mansour",
+      "name_ar": "د. طارق منصور",
+      "title_en": "Senior Neurology Specialist",
+      "title_ar": "أخصائي أول المخ والأعصاب",
+      "aliases": ["tarek", "tarek mansour", "طارق", "طارق منصور"],
+      "available_days": ["Monday", "Wednesday"]
+    },
+    {
+      "code": "doc_ahmed_elmasry",
+      "branch": "cairo",
+      "specialization": "cardiology",
+      "name_en": "Dr. Ahmed El-Masry",
+      "name_ar": "د. أحمد المصري",
+      "title_en": "Professor of Cardiology",
+      "title_ar": "أستاذ أمراض القلب والأوعية الدموية",
+      "aliases": ["ahmed elmasry", "ahmed masry", "أحمد المصري", "احمد المصري"],
+      "available_days": ["Saturday", "Monday", "Wednesday"]
+    },
+    {
+      "code": "doc_mona_fathy",
+      "branch": "cairo",
+      "specialization": "cardiology",
+      "name_en": "Dr. Mona Fathy",
+      "name_ar": "د. منى فتحي",
+      "title_en": "Consultant Cardiologist",
+      "title_ar": "استشاري أمراض القلب",
+      "aliases": ["mona", "mona fathy", "منى", "منى فتحي"],
+      "available_days": ["Sunday", "Tuesday"]
+    },
+    {
+      "code": "doc_karim_nabil",
+      "branch": "cairo",
+      "specialization": "orthopedics",
+      "name_en": "Dr. Karim Nabil",
+      "name_ar": "د. كريم نبيل",
+      "title_en": "Consultant Orthopedic Surgeon",
+      "title_ar": "استشاري جراحة العظام والمفاصل",
+      "aliases": ["karim", "karim nabil", "كريم", "كريم نبيل"],
+      "available_days": ["Sunday", "Wednesday", "Thursday"]
+    },
+    {
+      "code": "doc_nadia_youssef",
+      "branch": "cairo",
+      "specialization": "dermatology",
+      "name_en": "Dr. Nadia Youssef",
+      "name_ar": "د. نادية يوسف",
+      "title_en": "Consultant Dermatologist",
+      "title_ar": "استشاري الأمراض الجلدية",
+      "aliases": ["nadia", "nadia youssef", "نادية", "نادية يوسف"],
+      "available_days": ["Saturday", "Tuesday", "Thursday"]
+    },
+    {
+      "code": "doc_omar_farouk",
+      "branch": "cairo",
+      "specialization": "internal_medicine",
+      "name_en": "Dr. Omar Farouk",
+      "name_ar": "د. عمر فاروق",
+      "title_en": "Consultant of Internal Medicine",
+      "title_ar": "استشاري الباطنة العامة",
+      "aliases": ["omar", "omar farouk", "عمر", "عمر فاروق"],
+      "available_days": ["Saturday", "Sunday", "Tuesday", "Thursday"]
+    },
+    {
+      "code": "doc_yasmin_adel",
+      "branch": "cairo",
+      "specialization": "pediatrics",
+      "name_en": "Dr. Yasmin Adel",
+      "name_ar": "د. ياسمين عادل",
+      "title_en": "Consultant Pediatrician",
+      "title_ar": "استشاري طب الأطفال",
+      "aliases": ["yasmin", "yasmin adel", "ياسمين", "ياسمين عادل"],
+      "available_days": ["Sunday", "Monday", "Wednesday"]
+    },
+    {
+      "code": "doc_hassan_zaki",
+      "branch": "cairo",
+      "specialization": "pulmonology",
+      "name_en": "Dr. Hassan Zaki",
+      "name_ar": "د. حسن زكي",
+      "title_en": "Consultant Pulmonologist",
+      "title_ar": "استشاري أمراض الصدر والجهاز التنفسي",
+      "aliases": ["hassan zaki", "حسن زكي"],
+      "available_days": ["Saturday", "Monday", "Thursday"]
+    },
+    {
+      "code": "doc_ramy_soliman",
+      "branch": "cairo",
+      "specialization": "ent",
+      "name_en": "Dr. Ramy Soliman",
+      "name_ar": "د. رامي سليمان",
+      "title_en": "ENT Consultant",
+      "title_ar": "استشاري الأنف والأذن والحنجرة",
+      "aliases": ["ramy", "ramy soliman", "رامي", "رامي سليمان"],
+      "available_days": ["Sunday", "Tuesday", "Wednesday"]
+    },
+    {
+      "code": "doc_salma_gamal",
+      "branch": "cairo",
+      "specialization": "ophthalmology",
+      "name_en": "Dr. Salma Gamal",
+      "name_ar": "د. سلمى جمال",
+      "title_en": "Consultant Ophthalmologist",
+      "title_ar": "استشاري طب وجراحة العيون",
+      "aliases": ["salma", "salma gamal", "سلمى", "سلمى جمال"],
+      "available_days": ["Monday", "Wednesday", "Thursday"]
+    },
+    {
+      "code": "doc_sherif_lotfy",
+      "branch": "cairo",
+      "specialization": "gastroenterology",
+      "name_en": "Dr. Sherif Lotfy",
+      "name_ar": "د. شريف لطفي",
+      "title_en": "Consultant Gastroenterologist",
+      "title_ar": "استشاري الجهاز الهضمي والكبد",
+      "aliases": ["sherif", "sherif lotfy", "شريف", "شريف لطفي"],
+      "available_days": ["Saturday", "Tuesday", "Thursday"]
+    },
+    {
+      "code": "doc_hani_ibrahim",
+      "branch": "alexandria",
+      "specialization": "cardiology",
+      "name_en": "Dr. Hani Ibrahim",
+      "name_ar": "د. هاني إبراهيم",
+      "title_en": "Consultant Cardiologist",
+      "title_ar": "استشاري أمراض القلب",
+      "aliases": ["hani", "hani ibrahim", "هاني", "هاني إبراهيم"],
+      "available_days": ["Sunday", "Tuesday", "Thursday"]
+    },
+    {
+      "code": "doc_mariam_elgendy",
+      "branch": "alexandria",
+      "specialization": "neurology",
+      "name_en": "Dr. Mariam El-Gendy",
+      "name_ar": "د. مريم الجندي",
+      "title_en": "Neurology Specialist",
+      "title_ar": "أخصائي المخ والأعصاب",
+      "aliases": ["mariam", "mariam elgendy", "مريم", "مريم الجندي"],
+      "available_days": ["Saturday", "Monday", "Wednesday"]
+    },
+    {
+      "code": "doc_mostafa_ali",
+      "branch": "alexandria",
+      "specialization": "orthopedics",
+      "name_en": "Dr. Mostafa Ali",
+      "name_ar": "د. مصطفى علي",
+      "title_en": "Consultant Orthopedic Surgeon",
+      "title_ar": "استشاري جراحة العظام",
+      "aliases": ["mostafa", "mostafa ali", "مصطفى", "مصطفى علي"],
+      "available_days": ["Sunday", "Monday", "Thursday"]
+    },
+    {
+      "code": "doc_dina_kamal",
+      "branch": "alexandria",
+      "specialization": "dermatology",
+      "name_en": "Dr. Dina Kamal",
+      "name_ar": "د. دينا كمال",
+      "title_en": "Dermatology Specialist",
+      "title_ar": "أخصائي الأمراض الجلدية",
+      "aliases": ["dina", "dina kamal", "دينا", "دينا كمال"],
+      "available_days": ["Saturday", "Tuesday", "Wednesday"]
+    },
+    {
+      "code": "doc_nourhan_sami",
+      "branch": "alexandria",
+      "specialization": "pediatrics",
+      "name_en": "Dr. Nourhan Sami",
+      "name_ar": "د. نورهان سامي",
+      "title_en": "Pediatric Specialist",
+      "title_ar": "أخصائي طب الأطفال",
+      "aliases": ["nourhan", "نورهان", "نورهان سامي"],
+      "available_days": ["Sunday", "Tuesday", "Thursday"]
+    },
+    {
+      "code": "doc_walid_helmy",
+      "branch": "alexandria",
+      "specialization": "internal_medicine",
+      "name_en": "Dr. Walid Helmy",
+      "name_ar": "د. وليد حلمي",
+      "title_en": "Consultant Internist",
+      "title_ar": "استشاري الباطنة العامة",
+      "aliases": ["walid", "walid helmy", "وليد", "وليد حلمي"],
+      "available_days": ["Saturday", "Monday", "Wednesday"]
+    },
+    {
+      "code": "doc_amr_tawfik",
+      "branch": "new_cairo",
+      "specialization": "cardiology",
+      "name_en": "Dr. Amr Tawfik",
+      "name_ar": "د. عمرو توفيق",
+      "title_en": "Consultant Cardiologist",
+      "title_ar": "استشاري أمراض القلب",
+      "aliases": ["amr", "amr tawfik", "عمرو", "عمرو توفيق"],
+      "available_days": ["Sunday", "Tuesday", "Thursday"]
+    },
+    {
+      "code": "doc_reem_ashraf",
+      "branch": "new_cairo",
+      "specialization": "dermatology",
+      "name_en": "Dr. Reem Ashraf",
+      "name_ar": "د. ريم أشرف",
+      "title_en": "Consultant Dermatologist",
+      "title_ar": "استشاري الجلدية والليزر",
+      "aliases": ["reem", "reem ashraf", "ريم", "ريم أشرف"],
+      "available_days": ["Saturday", "Monday", "Wednesday"]
+    },
+    {
+      "code": "doc_youssef_shaker",
+      "branch": "new_cairo",
+      "specialization": "orthopedics",
+      "name_en": "Dr. Youssef Shaker",
+      "name_ar": "د. يوسف شاكر",
+      "title_en": "Sports Orthopedics Consultant",
+      "title_ar": "استشاري جراحة العظام وإصابات الملاعب",
+      "aliases": ["youssef shaker", "يوسف شاكر"],
+      "available_days": ["Sunday", "Monday", "Thursday"]
+    },
+    {
+      "code": "doc_khalid_almansouri",
+      "branch": "riyadh",
+      "specialization": "cardiology",
+      "name_en": "Dr. Khalid Al-Mansouri",
+      "name_ar": "د. خالد المنصوري",
+      "title_en": "Senior Consultant Cardiologist",
+      "title_ar": "استشاري أول أمراض القلب",
+      "aliases": ["khalid", "khalid almansouri", "al-mansouri", "خالد", "خالد المنصوري"],
+      "available_days": ["Sunday", "Tuesday", "Thursday"]
+    },
+    {
+      "code": "doc_layla_nasser",
+      "branch": "riyadh",
+      "specialization": "cardiology",
+      "name_en": "Dr. Layla Nasser",
+      "name_ar": "د. ليلى ناصر",
+      "title_en": "Consultant Cardiologist",
+      "title_ar": "استشاري أمراض القلب",
+      "aliases": ["layla", "layla nasser", "ليلى", "ليلى ناصر"],
+      "available_days": ["Saturday", "Monday", "Wednesday"]
+    },
+    {
+      "code": "doc_faisal_alqahtani",
+      "branch": "riyadh",
+      "specialization": "neurology",
+      "name_en": "Dr. Faisal Al-Qahtani",
+      "name_ar": "د. فيصل القحطاني",
+      "title_en": "Consultant Neurologist",
+      "title_ar": "استشاري المخ والأعصاب",
+      "aliases": ["faisal", "al-qahtani", "فيصل", "فيصل القحطاني"],
+      "available_days": ["Sunday", "Monday", "Wednesday"]
+    },
+    {
+      "code": "doc_noura_alshehri",
+      "branch": "riyadh",
+      "specialization": "pediatrics",
+      "name_en": "Dr. Noura Al-Shehri",
+      "name_ar": "د. نورة الشهري",
+      "title_en": "Consultant Pediatrician",
+      "title_ar": "استشاري طب الأطفال",
+      "aliases": ["noura", "نورة", "نورة الشهري"],
+      "available_days": ["Saturday", "Tuesday", "Thursday"]
+    },
+    {
+      "code": "doc_sultan_alotaibi",
+      "branch": "riyadh",
+      "specialization": "pulmonology",
+      "name_en": "Dr. Sultan Al-Otaibi",
+      "name_ar": "د. سلطان العتيبي",
+      "title_en": "Consultant Pulmonologist",
+      "title_ar": "استشاري الأمراض الصدرية",
+      "aliases": ["sultan", "سلطان", "سلطان العتيبي"],
+      "available_days": ["Sunday", "Tuesday", "Wednesday"]
+    }
+  ]
+}

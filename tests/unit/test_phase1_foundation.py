@@ -208,7 +208,9 @@ async def test_hospital_and_session_models_sqlite_wal(tmp_path):
 @pytest.mark.asyncio
 async def test_base_endpoints_end_to_end(tmp_path, monkeypatch):
     db_file = tmp_path / "api_health.db"
+    qdrant_dir = tmp_path / "qdrant_health"
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    monkeypatch.setenv("VECTOR_DB_PATH", str(qdrant_dir))
     monkeypatch.setenv("COMPUTE_MODE", "cpu")
     get_settings.cache_clear()
 
@@ -232,6 +234,7 @@ async def test_base_endpoints_end_to_end(tmp_path, monkeypatch):
                 assert body["status"] == "ok"
                 assert body["database"]["dialect"] == "sqlite"
                 assert body["database"]["connected"] is True
+                assert body["vectordb"]["connected"] is True
                 assert body["compute"]["active_device"] == "cpu"
                 assert body["compute"]["whisper_compute_type"] == "int8"
 
