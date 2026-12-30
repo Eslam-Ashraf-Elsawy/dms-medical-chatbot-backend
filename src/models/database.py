@@ -1,0 +1,83 @@
+import os
+from typing import Any, AsyncGenerator, Dict
+
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+
+def _ensure_sqlite_dir(database_url: str) -> None:
+    """Creates parent directories for file-backed SQLite URLs if they do not exist."""
+    lower = database_url.lower()
+    if "sqlite" not in lower or ":memory:" in lower:
+        return
+    if ":///" in database_url:
+        db_path = database_url.split(":///", 1)[1].split("?", 1)[0]
+        parent = os.path.dirname(db_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+
+
+def get_engine_args(database_url: str) -> Dict[str, Any]:
+    """Returns dialect-specific engine configuration for SQLite vs PostgreSQL."""
+    if "sqlite" in database_url.lower():
+        return {
+            "connect_args": {"timeout": 30},
+            "echo": False,
+        }
+    return {
+        "pool_size": 10,
+        "max_overflow": 20,
+        "pool_timeout": 30,
+        "pool_recycle": 1800,
+        "pool_pre_ping": True,
+        "echo": False,
+    }
+
+
+def build_async_engine(database_url: str) -> AsyncEngine:
+    """Creates a dialect-agnostic AsyncEngine with WAL optimization for SQLite."""
+    _ensure_sqlite_dir(database_url)
+    engine = create_async_engine(database_url, **get_engine_args(database_url))
+
+    if "sqlite" in database_url.lower():
+
+        @event.listens_for(engine.sync_engine, "connect")
+        def _set_sqlite_pragmas(dbapi_connection, _connection_record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+    return engine
+
+
+def build_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """Creates an async_sessionmaker with expire_on_commit=False for FastAPI."""
+    return async_sessionmaker(
+        bind=engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autocommit=False,
+        autoflush=False,
+    )
+
+
+async def get_db_session(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[AsyncSession, None]:
+    """Yields a short-lived AsyncSession with automatic commit/rollback."""
+    async with session_factory() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
+        finally:
+            await session.close()

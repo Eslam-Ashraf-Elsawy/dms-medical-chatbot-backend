@@ -1,0 +1,68 @@
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: dms_medical_backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../.env
+    environment:
+      - COMPUTE_MODE=${COMPUTE_MODE:-cpu}
+      - MODEL_CACHE_DIR=/app/cache
+      - DATABASE_URL=${DATABASE_URL:-sqlite+aiosqlite:////app/data/dms_hospital.db}
+      - VECTOR_DB_PATH=${VECTOR_DB_PATH:-/app/data/qdrant_db}
+    volumes:
+      - ../src:/app/src
+      - dms_app_data:/app/data
+      - dms_model_cache:/app/cache
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: "no"
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: dms_qdrant
+    profiles: ["qdrant-server"]
+    ports:
+      - "6333:6333"
+    volumes:
+      - dms_qdrant_data:/qdrant/storage
+    restart: "no"
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: dms_postgres
+    profiles: ["postgres"]
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-dms_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-dms_pass}
+      - POSTGRES_DB=${POSTGRES_DB:-dms_medical}
+    ports:
+      - "5432:5432"
+    volumes:
+      - dms_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dms_user} -d ${POSTGRES_DB:-dms_medical}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: "no"
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: dms_ollama
+    profiles: ["local-llm"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - dms_ollama_models:/root/.ollama
+    restart: "no"
+
+volumes:
+  dms_app_data:
+  dms_model_cache:
+  dms_qdrant_data:
+  dms_postgres_data:
+  dms_ollama_models:

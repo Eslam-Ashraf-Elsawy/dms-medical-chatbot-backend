@@ -1,0 +1,60 @@
+from fastapi import APIRouter, Depends, Request, status
+from fastapi.responses import JSONResponse
+import sqlalchemy as sa
+
+from helpers.config import Settings, get_settings
+
+base_router = APIRouter(tags=["base"])
+
+
+@base_router.get("/")
+@base_router.get("/api/v1/")
+async def welcome(app_settings: Settings = Depends(get_settings)):
+    """Service welcome endpoint returning metadata and discovery links."""
+    return {
+        "app_name": app_settings.APP_NAME,
+        "app_version": app_settings.APP_VERSION,
+        "health": "/api/v1/health",
+        "docs": "/docs",
+    }
+
+
+@base_router.get("/health")
+@base_router.get("/api/v1/health")
+async def health_check(request: Request):
+    """Liveness & readiness check verifying database connectivity and active compute profile."""
+    settings = request.app.state.settings
+    compute_profile = request.app.state.compute_profile
+
+    db_ok = False
+    try:
+        async with request.app.state.db_engine.connect() as conn:
+            await conn.execute(sa.text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    status_code = status.HTTP_200_OK if db_ok else status.HTTP_503_SERVICE_UNAVAILABLE
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "status": "ok" if db_ok else "degraded",
+            "app_name": settings.APP_NAME,
+            "app_version": settings.APP_VERSION,
+            "database": {
+                "dialect": settings.db_dialect,
+                "connected": db_ok,
+            },
+            "compute": {
+                "requested_mode": compute_profile.requested_mode,
+                "active_device": compute_profile.active_device,
+                "cuda_available": compute_profile.cuda_available,
+                "generation_backend": settings.GENERATION_BACKEND,
+                "generation_model": compute_profile.generation_model_id,
+                "embedding_backend": settings.EMBEDDING_BACKEND,
+                "embedding_model": settings.EMBEDDING_MODEL_ID,
+                "whisper_model": compute_profile.whisper_model_id,
+                "whisper_compute_type": compute_profile.whisper_compute_type,
+            },
+        },
+    )
