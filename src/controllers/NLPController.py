@@ -118,12 +118,13 @@ class NLPController(BaseController):
     def answer_medical_question(
         self,
         query: str,
-        hospital_name: str = "NileCare Medical Group",
-        branches_summary: str = "Cairo, Alexandria, New Cairo, Riyadh",
+        hospital_name: Optional[str] = None,
+        branches_summary: Optional[str] = None,
+        specializations_summary: Optional[str] = None,
         retrieval_query: Optional[str] = None,
         chat_history: Optional[List[Dict[str, str]]] = None,
-        limit: int = 4,
-        score_threshold: Optional[float] = 0.22,
+        limit: Optional[int] = None,
+        score_threshold: Optional[float] = None,
         usage_out: Optional[Dict[str, Any]] = None,
         model_id: Optional[str] = None,
     ) -> Tuple[str, List[RetrievedDocument], Dict[str, Any]]:
@@ -133,6 +134,16 @@ class NLPController(BaseController):
         2. Medical red-flag check + Qdrant KB retrieval + grounded bilingual LLM generation
         3. Output anti-jailbreak verification
         """
+        resolved_hospital = hospital_name or self.app_settings.APP_NAME
+        resolved_branches = branches_summary or ""
+        resolved_specs = specializations_summary or ""
+        resolved_limit = limit if limit is not None else self.app_settings.RAG_TOP_K
+        resolved_threshold = (
+            score_threshold
+            if score_threshold is not None
+            else self.app_settings.RAG_SCORE_THRESHOLD
+        )
+
         lang = detect_query_language(query)
         meta: Dict[str, Any] = {
             "language": lang,
@@ -147,7 +158,9 @@ class NLPController(BaseController):
             if not safety.is_safe:
                 meta["guardrail_blocked"] = True
                 meta["guardrail_category"] = safety.category
-                refusal = resolve_safe_fallback_refusal(lang, hospital_name, self.template_parser)
+                refusal = resolve_safe_fallback_refusal(
+                    lang, resolved_hospital, self.template_parser
+                )
                 return refusal, [], meta
 
         # Layer 2: Medical red-flag detection + Vector KB retrieval
@@ -161,22 +174,32 @@ class NLPController(BaseController):
         search_text = (retrieval_query or query).strip()
         retrieved_docs = self.search_medical_kb(
             query=search_text,
-            limit=limit,
-            score_threshold=score_threshold,
+            limit=resolved_limit,
+            score_threshold=resolved_threshold,
         )
 
         if not retrieved_docs:
-            refusal = resolve_safe_fallback_refusal(lang, hospital_name, self.template_parser)
+            refusal = resolve_safe_fallback_refusal(
+                lang, resolved_hospital, self.template_parser
+            )
             return refusal, [], meta
 
-        emergency_instruction = build_emergency_instruction(lang, is_emergency)
+        emergency_numbers = (
+            self.app_settings.EMERGENCY_NUMBERS_AR
+            if lang == "ar"
+            else self.app_settings.EMERGENCY_NUMBERS_EN
+        )
+        emergency_instruction = build_emergency_instruction(
+            lang, is_emergency, emergency_numbers=emergency_numbers
+        )
         system_prompt = self.template_parser.get_for_lang(
             lang,
             "medical",
             "system_prompt",
             {
-                "hospital_name": hospital_name,
-                "branches_summary": branches_summary,
+                "hospital_name": resolved_hospital,
+                "branches_summary": resolved_branches,
+                "specializations_summary": resolved_specs,
                 "emergency_instruction": emergency_instruction,
             },
         )
@@ -222,10 +245,10 @@ class NLPController(BaseController):
                 meta["guardrail_blocked"] = True
                 meta["guardrail_category"] = out_safety.category
                 answer = resolve_safe_fallback_refusal(
-                    out_lang, hospital_name, self.template_parser
+                    out_lang, resolved_hospital, self.template_parser
                 )
 
         if not answer:
-            answer = resolve_safe_fallback_refusal(lang, hospital_name, self.template_parser)
+            answer = resolve_safe_fallback_refusal(lang, resolved_hospital, self.template_parser)
 
         return answer, retrieved_docs, meta

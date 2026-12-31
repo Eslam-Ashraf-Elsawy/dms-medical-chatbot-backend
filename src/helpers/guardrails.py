@@ -212,23 +212,27 @@ def detect_medical_red_flags(text: str) -> MedicalSafetyAssessment:
     return MedicalSafetyAssessment(is_emergency=len(matched) > 0, matched_signals=matched)
 
 
-def build_emergency_instruction(lang: str, is_emergency: bool) -> str:
+def build_emergency_instruction(
+    lang: str, is_emergency: bool, emergency_numbers: Optional[str] = None
+) -> str:
     """Builds the prompt safety instruction injected into the medical system template."""
     if lang == "ar":
         if is_emergency:
+            nums = emergency_numbers or "123 في مصر / 997 في السعودية"
             return (
                 "تنبيه طوارئ عاجل: الأعراض المذكورة قد تشير إلى حالة طارئة. يجب أن تبدأ ردك بتوجيه واضح وفوري "
-                "للتوجه لأقرب قسم طوارئ أو الاتصال بالإسعاف (123 في مصر / 997 في السعودية) فوراً قبل أي توصية أخرى."
+                f"للتوجه لأقرب قسم طوارئ أو الاتصال بالإسعاف ({nums}) فوراً قبل أي توصية أخرى."
             )
         return (
             "إذا استمرت الأعراض أو ظهرت علامات خطر، وجّه المريض لمراجعة الطوارئ فوراً."
         )
 
     if is_emergency:
+        nums = emergency_numbers or "123 in Egypt / 997 in Saudi Arabia"
         return (
             "URGENT EMERGENCY NOTICE: The reported symptoms may indicate a medical emergency. "
             "Begin your response by clearly advising the patient to seek immediate emergency care or call "
-            "emergency services (123 in Egypt / 997 in Saudi Arabia) right away before routine booking."
+            f"emergency services ({nums}) right away before routine booking."
         )
     return (
         "If symptoms worsen or red-flag signs develop, advise seeking urgent emergency care immediately."

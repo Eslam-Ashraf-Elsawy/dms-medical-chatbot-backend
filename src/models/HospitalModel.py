@@ -97,3 +97,18 @@ class HospitalModel:
             await db.commit()
             await db.refresh(record)
             return record
+
+    async def list_bookings_by_session(self, session_id: str) -> List[BookingRecord]:
+        async with self.session_factory() as db:
+            res = await db.execute(
+                sa.select(BookingRecord)
+                .options(
+                    selectinload(BookingRecord.hospital),
+                    selectinload(BookingRecord.branch),
+                    selectinload(BookingRecord.specialization),
+                    selectinload(BookingRecord.doctor),
+                )
+                .where(BookingRecord.session_id == session_id)
+                .order_by(BookingRecord.id)
+            )
+            return list(res.scalars().all())

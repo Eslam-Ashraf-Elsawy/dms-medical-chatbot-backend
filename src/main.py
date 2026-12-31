@@ -5,6 +5,10 @@ import sqlalchemy as sa
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from controllers.ConversationController import ConversationController
+from controllers.HospitalActionController import HospitalActionController
+from controllers.IntentRouter import IntentRouter
+from controllers.NLPController import NLPController
 from helpers.compute import resolve_compute_profile
 from helpers.config import get_settings
 from helpers.middleware import (
@@ -14,7 +18,11 @@ from helpers.middleware import (
 )
 from models.database import build_async_engine, build_session_factory
 from models.db_schemes import Base
+from models.HospitalModel import HospitalModel
+from models.SessionModel import SessionModel
 from routes.base import base_router
+from routes.chat import chat_router
+from routes.hospital import hospital_router
 from scripts.seed_and_index import seed_hospital_database
 from stores.llm.LLMProviderFactory import LLMProviderFactory
 from stores.llm.templates.template_parser import TemplateParser
@@ -63,10 +71,37 @@ async def lifespan(app: FastAPI):
     vectordb_client.connect()
     app.state.vectordb_client = vectordb_client
 
-    app.state.template_parser = TemplateParser(
+    template_parser = TemplateParser(
         language=settings.PRIMARY_LANG,
         default_language=settings.DEFAULT_LANG,
     )
+    app.state.template_parser = template_parser
+
+    hospital_model = HospitalModel(session_factory=session_factory)
+    session_model = SessionModel(session_factory=session_factory)
+    app.state.hospital_model = hospital_model
+    app.state.session_model = session_model
+
+    nlp_controller = NLPController(
+        vectordb_client=vectordb_client,
+        embedding_client=embedding_client,
+        generation_client=generation_client,
+        template_parser=template_parser,
+    )
+    action_controller = HospitalActionController(hospital_model=hospital_model)
+    intent_router = IntentRouter(generation_client=generation_client)
+    conversation_controller = ConversationController(
+        session_model=session_model,
+        action_controller=action_controller,
+        nlp_controller=nlp_controller,
+        intent_router=intent_router,
+        generation_client=generation_client,
+        template_parser=template_parser,
+    )
+    app.state.nlp_controller = nlp_controller
+    app.state.action_controller = action_controller
+    app.state.intent_router = intent_router
+    app.state.conversation_controller = conversation_controller
 
     logger.info(
         "Initialized %s | db=%s | device=%s | llm=%s (%s) | embed=%s | whisper=%s (%s)",
@@ -112,11 +147,14 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Session-ID", "X-Response-Type", "X-Intent", "X-Language"],
     )
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
 
     app.include_router(base_router)
+    app.include_router(chat_router)
+    app.include_router(hospital_router)
     return app
 
 

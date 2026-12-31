@@ -41,4 +41,4 @@ class TemplateParser:
         template = getattr(module, key, None)
         if template is None:
             return None
-        return template.substitute(vars or {})
+        return template.safe_substitute(vars or {})

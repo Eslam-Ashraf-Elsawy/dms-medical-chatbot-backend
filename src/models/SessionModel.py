@@ -13,6 +13,22 @@ class SessionModel:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]):
         self.session_factory = session_factory
 
+    async def get_session(
+        self,
+        session_id: str,
+        tenant_id: str = "default",
+        channel_type: str = "web",
+    ) -> Optional[ChatSession]:
+        async with self.session_factory() as db:
+            res = await db.execute(
+                sa.select(ChatSession).where(
+                    ChatSession.session_id == session_id,
+                    ChatSession.tenant_id == tenant_id,
+                    ChatSession.channel_type == channel_type,
+                )
+            )
+            return res.scalar_one_or_none()
+
     async def get_or_create_session(
         self,
         session_id: str,
