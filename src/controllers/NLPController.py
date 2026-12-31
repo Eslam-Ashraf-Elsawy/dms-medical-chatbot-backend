@@ -1,9 +1,18 @@
 import logging
 import uuid
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from controllers.BaseController import BaseController
 from controllers.process.ChunkBuilder import KBChunk
+from helpers.guardrails import (
+    build_emergency_instruction,
+    check_text_safety,
+    detect_medical_red_flags,
+    detect_query_language,
+    get_output_language,
+    resolve_safe_fallback_refusal,
+)
+from helpers.middleware import get_request_id
 from models.db_schemes.rag import RetrievedDocument
 from stores.llm.LLMEnums import DocumentTypeEnum
 from stores.llm.providers.LocalFastEmbedProvider import infer_embedding_size
@@ -12,7 +21,7 @@ logger = logging.getLogger("dms_medical.nlp")
 
 
 class NLPController(BaseController):
-    """Coordinates vector indexing and semantic retrieval against the hospital Medical KB."""
+    """Coordinates vector indexing, semantic retrieval, and grounded medical RAG answering."""
 
     DEFAULT_COLLECTION = "medical_knowledge_base"
 
@@ -40,7 +49,6 @@ class NLPController(BaseController):
             return 0
 
         target_model = embed_model or getattr(self.embedding_client, "embedding_model_id", None)
-
         texts = [c.text for c in chunks]
         metadata = [c.metadata for c in chunks]
         record_ids = [
@@ -106,3 +114,118 @@ class NLPController(BaseController):
             limit=limit,
             score_threshold=score_threshold,
         )
+
+    def answer_medical_question(
+        self,
+        query: str,
+        hospital_name: str = "NileCare Medical Group",
+        branches_summary: str = "Cairo, Alexandria, New Cairo, Riyadh",
+        retrieval_query: Optional[str] = None,
+        chat_history: Optional[List[Dict[str, str]]] = None,
+        limit: int = 4,
+        score_threshold: Optional[float] = 0.22,
+        usage_out: Optional[Dict[str, Any]] = None,
+        model_id: Optional[str] = None,
+    ) -> Tuple[str, List[RetrievedDocument], Dict[str, Any]]:
+        """
+        Executes 3-layer guarded medical RAG:
+        1. Input keyword safety guardrail + language detection
+        2. Medical red-flag check + Qdrant KB retrieval + grounded bilingual LLM generation
+        3. Output anti-jailbreak verification
+        """
+        lang = detect_query_language(query)
+        meta: Dict[str, Any] = {
+            "language": lang,
+            "guardrail_blocked": False,
+            "is_emergency": False,
+            "red_flags": [],
+        }
+
+        # Layer 1: Input safety filter
+        if self.app_settings.GUARDRAILS_KEYWORD_FILTER_ENABLED:
+            safety = check_text_safety(query)
+            if not safety.is_safe:
+                meta["guardrail_blocked"] = True
+                meta["guardrail_category"] = safety.category
+                refusal = resolve_safe_fallback_refusal(lang, hospital_name, self.template_parser)
+                return refusal, [], meta
+
+        # Layer 2: Medical red-flag detection + Vector KB retrieval
+        is_emergency = False
+        if self.app_settings.MEDICAL_RED_FLAG_DETECTION_ENABLED:
+            red_flag_result = detect_medical_red_flags(query)
+            is_emergency = red_flag_result.is_emergency
+            meta["is_emergency"] = is_emergency
+            meta["red_flags"] = red_flag_result.matched_signals
+
+        search_text = (retrieval_query or query).strip()
+        retrieved_docs = self.search_medical_kb(
+            query=search_text,
+            limit=limit,
+            score_threshold=score_threshold,
+        )
+
+        if not retrieved_docs:
+            refusal = resolve_safe_fallback_refusal(lang, hospital_name, self.template_parser)
+            return refusal, [], meta
+
+        emergency_instruction = build_emergency_instruction(lang, is_emergency)
+        system_prompt = self.template_parser.get_for_lang(
+            lang,
+            "medical",
+            "system_prompt",
+            {
+                "hospital_name": hospital_name,
+                "branches_summary": branches_summary,
+                "emergency_instruction": emergency_instruction,
+            },
+        )
+        docs_text = "\n\n".join(
+            self.template_parser.get_for_lang(
+                lang,
+                "medical",
+                "document_prompt",
+                {
+                    "doc_num": idx + 1,
+                    "source": doc.metadata.get("source", "medical_kb"),
+                    "chunk_text": self.generation_client.process_text(doc.text),
+                },
+            )
+            for idx, doc in enumerate(retrieved_docs)
+        )
+        footer_prompt = self.template_parser.get_for_lang(
+            lang, "medical", "footer_prompt", {"query": query}
+        )
+        full_prompt = f"{docs_text}\n\n{footer_prompt}"
+
+        messages = [
+            self.generation_client.construct_prompt(
+                prompt=system_prompt, role=self.generation_client.enums.SYSTEM.value
+            )
+        ]
+        if chat_history:
+            messages.extend(chat_history)
+
+        answer = self.generation_client.generate_text(
+            prompt=full_prompt,
+            chat_history=messages,
+            usage_out=usage_out,
+            model_id=model_id,
+            request_id=get_request_id(),
+        )
+
+        # Layer 3: Output safety guardrail
+        if answer and self.app_settings.GUARDRAILS_KEYWORD_FILTER_ENABLED:
+            out_safety = check_text_safety(answer)
+            if not out_safety.is_safe:
+                out_lang = get_output_language(answer)
+                meta["guardrail_blocked"] = True
+                meta["guardrail_category"] = out_safety.category
+                answer = resolve_safe_fallback_refusal(
+                    out_lang, hospital_name, self.template_parser
+                )
+
+        if not answer:
+            answer = resolve_safe_fallback_refusal(lang, hospital_name, self.template_parser)
+
+        return answer, retrieved_docs, meta

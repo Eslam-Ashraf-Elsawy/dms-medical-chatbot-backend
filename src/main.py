@@ -16,7 +16,8 @@ from models.database import build_async_engine, build_session_factory
 from models.db_schemes import Base
 from routes.base import base_router
 from scripts.seed_and_index import seed_hospital_database
-from stores.llm.providers.LocalFastEmbedProvider import LocalFastEmbedProvider
+from stores.llm.LLMProviderFactory import LLMProviderFactory
+from stores.llm.templates.template_parser import TemplateParser
 from stores.vectordb.VectorDBProviderFactory import VectorDBProviderFactory
 
 logger = logging.getLogger("dms_medical")
@@ -43,20 +44,29 @@ async def lifespan(app: FastAPI):
 
     await seed_hospital_database(session_factory)
 
-    embedding_client = LocalFastEmbedProvider(
-        device=compute_profile.embedding_device,
-        cache_dir=settings.MODEL_CACHE_DIR,
-        default_input_max_characters=settings.INPUT_DEFAULT_MAX_CHARACTERS,
-    )
-    embedding_client.set_embedding_model(
-        model_id=settings.EMBEDDING_MODEL_ID,
-        embedding_size=settings.EMBEDDING_MODEL_SIZE,
-    )
+    llm_factory = LLMProviderFactory(settings, compute_profile=compute_profile)
+
+    generation_client = llm_factory.create(settings.GENERATION_BACKEND)
+    if generation_client is not None:
+        generation_client.set_generation_model(compute_profile.generation_model_id)
+    app.state.generation_client = generation_client
+
+    embedding_client = llm_factory.create(settings.EMBEDDING_BACKEND)
+    if embedding_client is not None:
+        embedding_client.set_embedding_model(
+            model_id=settings.EMBEDDING_MODEL_ID,
+            embedding_size=settings.EMBEDDING_MODEL_SIZE,
+        )
     app.state.embedding_client = embedding_client
 
     vectordb_client = VectorDBProviderFactory(settings).create(settings.VECTOR_DB_BACKEND)
     vectordb_client.connect()
     app.state.vectordb_client = vectordb_client
+
+    app.state.template_parser = TemplateParser(
+        language=settings.PRIMARY_LANG,
+        default_language=settings.DEFAULT_LANG,
+    )
 
     logger.info(
         "Initialized %s | db=%s | device=%s | llm=%s (%s) | embed=%s | whisper=%s (%s)",
