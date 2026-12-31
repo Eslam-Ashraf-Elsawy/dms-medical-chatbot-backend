@@ -193,3 +193,8 @@ class BookingRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )
+
+    hospital: Mapped["HospitalGroup"] = relationship()
+    branch: Mapped["Branch"] = relationship()
+    specialization: Mapped["Specialization"] = relationship()
+    doctor: Mapped["Doctor"] = relationship()

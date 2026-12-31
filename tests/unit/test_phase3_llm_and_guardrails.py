@@ -61,6 +61,7 @@ def test_template_parser_bilingual_resolution():
         {
             "hospital_name": "NileCare Medical Group",
             "branches_summary": "Cairo, Riyadh",
+            "specializations_summary": "Cardiology, Neurology",
             "emergency_instruction": "Call 123 if urgent.",
         },
     )
@@ -71,6 +72,7 @@ def test_template_parser_bilingual_resolution():
         {
             "hospital_name": "مجموعة نايل كير الطبية",
             "branches_summary": "القاهرة، الرياض",
+            "specializations_summary": "القلب، المخ والأعصاب",
             "emergency_instruction": "اتصل بـ 123 في الطوارئ.",
         },
     )

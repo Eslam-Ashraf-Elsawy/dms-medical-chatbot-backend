@@ -1,4 +1,6 @@
 import logging
+import shutil
+import subprocess
 from dataclasses import dataclass
 
 from helpers.config import Settings
@@ -34,6 +36,21 @@ def _detect_cuda_available() -> bool:
             return True
     except Exception:
         pass
+
+    nvsmi = shutil.which("nvidia-smi")
+    if nvsmi:
+        try:
+            proc = subprocess.run(
+                [nvsmi, "--query-gpu=name", "--format=csv,noheader"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return True
+        except Exception:
+            pass
 
     return False
 

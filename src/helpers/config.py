@@ -58,13 +58,21 @@ class Settings(BaseSettings):
     WHISPER_MODEL_ID: Optional[str] = None
     MAX_AUDIO_SIZE_MB: int = 25
 
-    # ========================= Generation & Memory Params =========================
+    # ========================= Generation, RAG & Memory Params =========================
     GENERATION_TIMEOUT_SECONDS: float = 60.0
     EMBEDDING_TIMEOUT_SECONDS: float = 15.0
     MAX_PROVIDER_RETRIES: int = 3
     INPUT_DEFAULT_MAX_CHARACTERS: int = 4000
     GENERATION_DEFAULT_MAX_TOKENS: int = 700
     GENERATION_DEFAULT_TEMPERATURE: float = 0.2
+    RAG_TOP_K: int = 4
+    RAG_SCORE_THRESHOLD: float = 0.22
+    ROUTER_MAX_TOKENS: int = 300
+    ROUTER_TEMPERATURE: float = 0.0
+    SUMMARY_MAX_TOKENS: int = 220
+    SUMMARY_TEMPERATURE: float = 0.1
+    BOOKING_CANDIDATES_LIMIT: int = 8
+    BOOKING_REF_PREFIX: str = "DMS"
     CONVERSATION_MAX_MESSAGES_BEFORE_SUMMARY: int = 16
     CONVERSATION_WINDOW_SIZE: int = 8
 
@@ -73,6 +81,8 @@ class Settings(BaseSettings):
     DEFAULT_LANG: str = "en"
     GUARDRAILS_KEYWORD_FILTER_ENABLED: bool = True
     MEDICAL_RED_FLAG_DETECTION_ENABLED: bool = True
+    EMERGENCY_NUMBERS_EN: str = "123 in Egypt / 997 in Saudi Arabia"
+    EMERGENCY_NUMBERS_AR: str = "123 في مصر / 997 في السعودية"
 
     # ========================= Optional Future Enterprise Hooks =========================
     ENCRYPTION_KEY: Optional[str] = None
