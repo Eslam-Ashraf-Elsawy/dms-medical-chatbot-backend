@@ -16,11 +16,31 @@ class LLMProviderFactory:
 
     def create(self, provider: str):
         provider_upper = (provider or "").strip().upper()
+        if provider_upper in ("OLLAMA", "LOCAL_OLLAMA", "LOCAL_LLM", "LMSTUDIO", "VLLM"):
+            provider_upper = LLMEnums.LOCAL.value
+
+        if provider_upper == LLMEnums.LOCAL.value:
+            return OpenAIProvider(
+                api_key=self.config.LOCAL_API_KEY,
+                api_url=self.config.LOCAL_API_URL,
+                default_input_max_characters=self.config.INPUT_DEFAULT_MAX_CHARACTERS,
+                default_generation_max_output_tokens=self.config.GENERATION_DEFAULT_MAX_TOKENS,
+                default_generation_temperature=self.config.GENERATION_DEFAULT_TEMPERATURE,
+            )
+
+        if provider_upper == LLMEnums.OPENROUTER.value:
+            return OpenAIProvider(
+                api_key=self.config.OPENROUTER_API_KEY,
+                api_url=self.config.OPENROUTER_API_URL,
+                default_input_max_characters=self.config.INPUT_DEFAULT_MAX_CHARACTERS,
+                default_generation_max_output_tokens=self.config.GENERATION_DEFAULT_MAX_TOKENS,
+                default_generation_temperature=self.config.GENERATION_DEFAULT_TEMPERATURE,
+            )
 
         if provider_upper == LLMEnums.OPENAI.value:
             return OpenAIProvider(
                 api_key=self.config.OPENAI_API_KEY,
-                api_url=self.config.OPENAI_API_URL,
+                api_url=self.config.OPENAI_API_URL or None,
                 default_input_max_characters=self.config.INPUT_DEFAULT_MAX_CHARACTERS,
                 default_generation_max_output_tokens=self.config.GENERATION_DEFAULT_MAX_TOKENS,
                 default_generation_temperature=self.config.GENERATION_DEFAULT_TEMPERATURE,
@@ -48,7 +68,7 @@ class LLMProviderFactory:
                 default_generation_temperature=self.config.GENERATION_DEFAULT_TEMPERATURE,
             )
 
-        if provider_upper == LLMEnums.LOCAL_FASTEMBED.value:
+        if provider_upper in (LLMEnums.LOCAL_FASTEMBED.value, "LOCAL_FASTEMBED", "FASTEMBED"):
             device = self.compute_profile.embedding_device if self.compute_profile else "cpu"
             return LocalFastEmbedProvider(
                 device=device,

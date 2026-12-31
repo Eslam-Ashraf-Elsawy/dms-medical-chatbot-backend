@@ -50,6 +50,7 @@ class AzureProvider(LLMInterface):
                 azure_ad_token_provider=token_provider,
                 api_version=self.api_version,
                 timeout=settings.GENERATION_TIMEOUT_SECONDS,
+                max_retries=0,
             )
         elif auth_mode == "api_key":
             if not self.api_key:
@@ -59,6 +60,7 @@ class AzureProvider(LLMInterface):
                 api_key=self.api_key,
                 api_version=self.api_version,
                 timeout=settings.GENERATION_TIMEOUT_SECONDS,
+                max_retries=0,
             )
         else:
             raise ValueError(f"Unsupported AZURE_AUTH_MODE: {auth_mode}")
@@ -135,7 +137,7 @@ class AzureProvider(LLMInterface):
         stop=stop_after_attempt(get_settings().MAX_PROVIDER_RETRIES),
         wait=wait_exponential(multiplier=1, min=1, max=8),
         retry=retry_if_exception_type(
-            (RateLimitError, APIConnectionError, APIStatusError, APITimeoutError)
+            (RateLimitError, APIConnectionError, APITimeoutError)
         ),
         reraise=True,
     )
@@ -155,13 +157,24 @@ class AzureProvider(LLMInterface):
         }
         if response_format is not None:
             params["response_format"] = response_format
-        return self.client.chat.completions.create(**params)
+        try:
+            return self.client.chat.completions.create(**params)
+        except APIStatusError as exc:
+            status = getattr(exc, "status_code", None)
+            if "response_format" in params and status == 400:
+                logger.warning(
+                    "Azure deployment '%s' rejected response_format; retrying once without it.",
+                    model_id,
+                )
+                params.pop("response_format", None)
+                return self.client.chat.completions.create(**params)
+            raise
 
     @retry(
         stop=stop_after_attempt(get_settings().MAX_PROVIDER_RETRIES),
         wait=wait_exponential(multiplier=1, min=1, max=5),
         retry=retry_if_exception_type(
-            (RateLimitError, APIConnectionError, APIStatusError, APITimeoutError)
+            (RateLimitError, APIConnectionError, APITimeoutError)
         ),
         reraise=True,
     )

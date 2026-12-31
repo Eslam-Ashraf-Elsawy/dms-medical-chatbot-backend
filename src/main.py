@@ -2,8 +2,9 @@ import logging
 from contextlib import asynccontextmanager
 
 import sqlalchemy as sa
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from controllers.ConversationController import ConversationController
 from controllers.HospitalActionController import HospitalActionController
@@ -54,22 +55,33 @@ async def lifespan(app: FastAPI):
 
     llm_factory = LLMProviderFactory(settings, compute_profile=compute_profile)
 
-    generation_client = llm_factory.create(settings.GENERATION_BACKEND)
+    generation_client = llm_factory.create(compute_profile.effective_generation_backend)
     if generation_client is not None:
         generation_client.set_generation_model(compute_profile.generation_model_id)
     app.state.generation_client = generation_client
 
-    embedding_client = llm_factory.create(settings.EMBEDDING_BACKEND)
+    embedding_client = llm_factory.create(compute_profile.effective_embedding_backend)
     if embedding_client is not None:
         embedding_client.set_embedding_model(
-            model_id=settings.EMBEDDING_MODEL_ID,
-            embedding_size=settings.EMBEDDING_MODEL_SIZE,
+            model_id=compute_profile.embedding_model_id,
+            embedding_size=compute_profile.embedding_model_size,
         )
     app.state.embedding_client = embedding_client
 
     vectordb_client = VectorDBProviderFactory(settings).create(settings.VECTOR_DB_BACKEND)
     vectordb_client.connect()
     app.state.vectordb_client = vectordb_client
+
+    indexed_dim = vectordb_client.get_collection_vector_size(NLPController.DEFAULT_COLLECTION)
+    if indexed_dim is not None and indexed_dim != compute_profile.embedding_model_size:
+        logger.warning(
+            "[EmbedConfig] Qdrant collection '%s' is indexed with dim=%s, while active embedding "
+            "model '%s' uses dim=%s. Run `python src/scripts/seed_and_index.py` to re-index.",
+            NLPController.DEFAULT_COLLECTION,
+            indexed_dim,
+            compute_profile.embedding_model_id,
+            compute_profile.embedding_model_size,
+        )
 
     template_parser = TemplateParser(
         language=settings.PRIMARY_LANG,
@@ -104,13 +116,14 @@ async def lifespan(app: FastAPI):
     app.state.conversation_controller = conversation_controller
 
     logger.info(
-        "Initialized %s | db=%s | device=%s | llm=%s (%s) | embed=%s | whisper=%s (%s)",
+        "Initialized %s | db=%s | device=%s | llm=%s (%s) | embed=%s (%s) | whisper=%s (%s)",
         settings.APP_NAME,
         settings.db_dialect,
         compute_profile.active_device,
-        settings.GENERATION_BACKEND,
+        compute_profile.effective_generation_backend,
         compute_profile.generation_model_id,
-        settings.EMBEDDING_MODEL_ID,
+        compute_profile.effective_embedding_backend,
+        compute_profile.embedding_model_id,
         compute_profile.whisper_model_id,
         compute_profile.whisper_compute_type,
     )
@@ -151,6 +164,17 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception):
+        logger.exception("Unhandled error on %s %s: %s", request.method, request.url.path, exc)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": "Internal server error",
+                "error_type": type(exc).__name__,
+            },
+        )
 
     app.include_router(base_router)
     app.include_router(chat_router)

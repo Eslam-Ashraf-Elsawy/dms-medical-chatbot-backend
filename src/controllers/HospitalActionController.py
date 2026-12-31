@@ -77,16 +77,29 @@ class HospitalActionController(BaseController):
         snapshot: DirectorySnapshot,
         slots: Dict[str, Any],
         lang: str,
+        branch_query: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         hospital = snapshot.hospital
         hospital_name = self._hospital_label(hospital, lang)
         new_slots = dict(slots)
 
+        branch, err = self._resolve_branch_or_error(
+            "list_branches", branch_query, snapshot, hospital_name, lang
+        )
+        if err is not None:
+            return err, new_slots
+        if branch is not None:
+            new_slots["last_viewed_branch"] = branch.code
+            selected_branches = [branch]
+        else:
+            selected_branches = snapshot.branches
+
         payload = {
             "action": "list_branches",
             "hospital": hospital_name,
             **({"hospital_id": hospital.id} if hospital else {}),
-            "branches": [_serialize_branch(b, lang) for b in snapshot.branches],
+            **({"branch": _loc(branch.name_en, branch.name_ar, lang), "branch_id": branch.id} if branch else {}),
+            "branches": [_serialize_branch(b, lang) for b in selected_branches],
         }
         return payload, new_slots
 
@@ -185,12 +198,30 @@ class HospitalActionController(BaseController):
             ],
         }
 
+    async def _enrich_spec_not_found_with_branch(
+        self,
+        err: Dict[str, Any],
+        branch: Optional[Branch],
+        lang: str,
+    ) -> Dict[str, Any]:
+        """Include the resolved branch's actual specializations when an unknown specialty is queried with a branch."""
+        if branch is None:
+            return err
+        branch_specs = await self.hospital_model.list_specializations(branch_id=branch.id)
+        return {
+            **err,
+            "requested_branch": _loc(branch.name_en, branch.name_ar, lang),
+            "branch_id": branch.id,
+            "branch_specializations": [_loc(s.name_en, s.name_ar, lang) for s in branch_specs],
+        }
+
     async def list_specializations(
         self,
         snapshot: DirectorySnapshot,
         branch_query: Optional[str],
         slots: Dict[str, Any],
         lang: str,
+        specialty_query: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         new_slots = dict(slots)
         hospital = snapshot.hospital
@@ -203,6 +234,15 @@ class HospitalActionController(BaseController):
             return err, new_slots
         if branch is not None:
             new_slots["last_viewed_branch"] = branch.code
+
+        spec, err = self._resolve_spec_or_error(
+            "list_specializations", specialty_query, snapshot, hospital_name, lang
+        )
+        if err is not None:
+            enriched_err = await self._enrich_spec_not_found_with_branch(err, branch, lang)
+            return enriched_err, new_slots
+        if spec is not None:
+            new_slots["last_viewed_specialty"] = spec.code
 
         specs = await self.hospital_model.list_specializations(
             branch_id=branch.id if branch else None
@@ -220,6 +260,19 @@ class HospitalActionController(BaseController):
             "hospital": hospital_name,
             "specializations": [_loc(s.name_en, s.name_ar, lang) for s in specs],
         }
+        if branch is not None and spec is not None and all(s.id != spec.id for s in specs):
+            alt_doctors = await self.hospital_model.list_doctors(
+                specialization_id=spec.id, active_only=True
+            )
+            payload["status"] = "specialty_unavailable_at_branch"
+            payload["requested_specialty"] = _loc(spec.name_en, spec.name_ar, lang)
+            payload["available_in_branches"] = list(
+                dict.fromkeys(
+                    _loc(d.branch.name_en, d.branch.name_ar, lang)
+                    for d in alt_doctors
+                    if d.branch
+                )
+            )
         return payload, new_slots
 
     async def list_doctors(
@@ -246,7 +299,8 @@ class HospitalActionController(BaseController):
             "list_doctors", specialty_query, snapshot, hospital_name, lang
         )
         if err is not None:
-            return err, new_slots
+            enriched_err = await self._enrich_spec_not_found_with_branch(err, branch, lang)
+            return enriched_err, new_slots
         if spec is not None:
             new_slots["last_viewed_specialty"] = spec.code
 
@@ -262,6 +316,23 @@ class HospitalActionController(BaseController):
             **({"branch": _loc(branch.name_en, branch.name_ar, lang), "branch_id": branch.id} if branch else {}),
             "doctors": [_serialize_doctor(d, lang) for d in doctors],
         }
+        if not doctors and branch is not None and spec is not None:
+            alt_doctors = await self.hospital_model.list_doctors(
+                specialization_id=spec.id, active_only=True
+            )
+            branch_specs = await self.hospital_model.list_specializations(branch_id=branch.id)
+            payload["status"] = "specialty_unavailable_at_branch"
+            payload["available_in_branches"] = list(
+                dict.fromkeys(
+                    _loc(d.branch.name_en, d.branch.name_ar, lang)
+                    for d in alt_doctors
+                    if d.branch
+                )
+            )
+            payload["alternative_doctors"] = [_serialize_doctor(d, lang) for d in alt_doctors]
+            payload["branch_specializations"] = [
+                _loc(s.name_en, s.name_ar, lang) for s in branch_specs
+            ]
         return payload, new_slots
 
     async def book_appointment(
