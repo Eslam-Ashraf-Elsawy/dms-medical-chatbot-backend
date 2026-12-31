@@ -2,6 +2,8 @@ from enum import Enum
 
 
 class LLMEnums(str, Enum):
+    LOCAL = "LOCAL"
+    OPENROUTER = "OPENROUTER"
     OPENAI = "OPENAI"
     COHERE = "COHERE"
     AZURE = "AZURE"

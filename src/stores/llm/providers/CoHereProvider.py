@@ -1,14 +1,30 @@
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import cohere
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
+
+try:
+    from cohere.core.api_error import ApiError
+except (ImportError, ModuleNotFoundError, AttributeError):
+    class ApiError(Exception):
+        pass
 
 from helpers.config import get_settings
 from stores.llm.LLMEnums import CoHereEnums, DocumentTypeEnum
 from stores.llm.LLMInterface import LLMInterface
 
 logger = logging.getLogger("dms_medical.llm.cohere")
+
+
+def _is_retryable_cohere_error(exc: BaseException) -> bool:
+    """Retry transient network/timeout/429/5xx errors; fail fast on 400/401/403/404."""
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+    status = getattr(exc, "status_code", None)
+    if status is not None:
+        return status in (408, 429) or status >= 500
+    return isinstance(exc, ApiError)
 
 
 class CoHereProvider(LLMInterface):
@@ -53,7 +69,7 @@ class CoHereProvider(LLMInterface):
     @retry(
         stop=stop_after_attempt(get_settings().MAX_PROVIDER_RETRIES),
         wait=wait_exponential(multiplier=1, min=1, max=8),
-        retry=retry_if_exception_type(Exception),
+        retry=retry_if_exception(_is_retryable_cohere_error),
         reraise=True,
     )
     def _chat_with_retry(
@@ -63,27 +79,56 @@ class CoHereProvider(LLMInterface):
         prompt: str,
         temperature: float,
         max_tokens: int,
+        preamble: Optional[str] = None,
+        response_format: Optional[Dict[str, Any]] = None,
     ):
-        return self.client.chat(
-            model=model_id,
-            chat_history=chat_history,
-            message=self.process_text(prompt),
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
+        settings = get_settings()
+        chat_kwargs: Dict[str, Any] = {
+            "model": model_id,
+            "chat_history": chat_history,
+            "message": self.process_text(prompt),
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "request_options": {
+                "max_retries": 0,
+                "timeout_in_seconds": int(max(1, settings.GENERATION_TIMEOUT_SECONDS)),
+            },
+        }
+        if preamble:
+            chat_kwargs["preamble"] = preamble
+        if response_format is not None:
+            chat_kwargs["response_format"] = response_format
+
+        try:
+            return self.client.chat(**chat_kwargs)
+        except ApiError as exc:
+            status = getattr(exc, "status_code", None)
+            if "response_format" in chat_kwargs and status in (400, 422):
+                logger.warning(
+                    "Cohere model '%s' rejected response_format; retrying once without it.",
+                    model_id,
+                )
+                chat_kwargs.pop("response_format", None)
+                return self.client.chat(**chat_kwargs)
+            raise
 
     @retry(
         stop=stop_after_attempt(get_settings().MAX_PROVIDER_RETRIES),
         wait=wait_exponential(multiplier=1, min=1, max=5),
-        retry=retry_if_exception_type(Exception),
+        retry=retry_if_exception(_is_retryable_cohere_error),
         reraise=True,
     )
     def _embed_with_retry(self, model_id: str, texts: list, input_type: str):
+        settings = get_settings()
         return self.client.embed(
             model=model_id,
             texts=texts,
             input_type=input_type,
             embedding_types=["float"],
+            request_options={
+                "max_retries": 0,
+                "timeout_in_seconds": int(max(1, settings.EMBEDDING_TIMEOUT_SECONDS)),
+            },
         )
 
     def generate_text(
@@ -101,12 +146,31 @@ class CoHereProvider(LLMInterface):
         if not model_to_use:
             return None
 
+        system_parts: List[str] = []
+        explicit_preamble = kwargs.get("preamble")
+        if explicit_preamble:
+            system_parts.append(str(explicit_preamble).strip())
+
+        cleaned_history: List[Dict[str, str]] = []
+        for msg in (chat_history or []):
+            role = str(msg.get("role", "")).strip()
+            text = msg.get("message") if "message" in msg else msg.get("content", "")
+            if role.upper() == CoHereEnums.SYSTEM.value:
+                if text:
+                    system_parts.append(str(text).strip())
+            else:
+                cleaned_history.append({"role": role or CoHereEnums.USER.value, "message": text})
+
+        preamble = "\n\n".join(part for part in system_parts if part) or None
+
         response = self._chat_with_retry(
             model_id=model_to_use,
-            chat_history=list(chat_history) if chat_history else [],
+            chat_history=cleaned_history,
             prompt=prompt,
             temperature=temperature if temperature is not None else self.default_generation_temperature,
             max_tokens=max_output_tokens or self.default_generation_max_output_tokens,
+            preamble=preamble,
+            response_format=kwargs.get("response_format"),
         )
         if not response or not response.text:
             return None

@@ -239,7 +239,10 @@ class ConversationController(BaseController):
 
         if intent == IntentType.LIST_BRANCHES:
             payload, new_slots = await self.action_controller.list_branches(
-                snapshot=snapshot, slots=slots, lang=lang
+                snapshot=snapshot,
+                slots=slots,
+                lang=lang,
+                branch_query=routed.branch_query,
             )
             return payload, "action", new_slots, {"sources": []}
 
@@ -247,6 +250,7 @@ class ConversationController(BaseController):
             payload, new_slots = await self.action_controller.list_specializations(
                 snapshot=snapshot,
                 branch_query=routed.branch_query,
+                specialty_query=routed.specialty_query,
                 slots=slots,
                 lang=lang,
             )

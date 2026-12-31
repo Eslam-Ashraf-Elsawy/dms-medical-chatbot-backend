@@ -1,3 +1,4 @@
+import inspect
 import logging
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
@@ -95,6 +96,7 @@ class NLPController(BaseController):
         collection_name: str = DEFAULT_COLLECTION,
         score_threshold: Optional[float] = 0.25,
         embed_model: Optional[str] = None,
+        lang: Optional[str] = None,
     ) -> List[RetrievedDocument]:
         if not query or not query.strip():
             return []
@@ -107,6 +109,33 @@ class NLPController(BaseController):
         )
         if not vector:
             return []
+
+        get_size = getattr(self.vectordb_client, "get_collection_vector_size", None)
+        if callable(get_size):
+            existing_size = get_size(collection_name=collection_name)
+            if existing_size is not None and existing_size != len(vector):
+                logger.error(
+                    "Vector dimension mismatch for collection '%s': indexed=%s, query_embed(%s)=%s. "
+                    "Re-run src/scripts/seed_and_index.py after changing EMBEDDING_MODEL_ID.",
+                    collection_name,
+                    existing_size,
+                    target_model,
+                    len(vector),
+                )
+                return []
+
+        resolved_lang = lang if lang in ("en", "ar") else detect_query_language(query)
+        search_params = inspect.signature(self.vectordb_client.search_by_vector).parameters
+        if "metadata_filter" in search_params:
+            hits = self.vectordb_client.search_by_vector(
+                collection_name=collection_name,
+                vector=vector,
+                limit=limit,
+                score_threshold=score_threshold,
+                metadata_filter={"lang": resolved_lang},
+            )
+            if hits:
+                return hits
 
         return self.vectordb_client.search_by_vector(
             collection_name=collection_name,
@@ -172,11 +201,22 @@ class NLPController(BaseController):
             meta["red_flags"] = red_flag_result.matched_signals
 
         search_text = (retrieval_query or query).strip()
-        retrieved_docs = self.search_medical_kb(
-            query=search_text,
-            limit=resolved_limit,
-            score_threshold=resolved_threshold,
-        )
+        try:
+            retrieved_docs = self.search_medical_kb(
+                query=search_text,
+                limit=resolved_limit,
+                score_threshold=resolved_threshold,
+                lang=lang,
+            )
+        except Exception as exc:
+            logger.exception("Medical KB embedding/retrieval failed [request_id=%s]: %s", get_request_id(), exc)
+            meta["embedding_error"] = str(exc)
+            answer = (
+                "عذراً، تعذر الاتصال بخدمة البحث الطبي مؤقتاً. يرجى المحاولة مرة أخرى بعد قليل أو حجز موعد مع الطبيب المختص."
+                if lang == "ar"
+                else "Sorry, the medical knowledge retrieval service is temporarily unavailable. Please try again shortly or book an appointment with the appropriate specialist."
+            )
+            return answer, [], meta
 
         if not retrieved_docs:
             refusal = resolve_safe_fallback_refusal(
@@ -229,13 +269,23 @@ class NLPController(BaseController):
         if chat_history:
             messages.extend(chat_history)
 
-        answer = self.generation_client.generate_text(
-            prompt=full_prompt,
-            chat_history=messages,
-            usage_out=usage_out,
-            model_id=model_id,
-            request_id=get_request_id(),
-        )
+        try:
+            answer = self.generation_client.generate_text(
+                prompt=full_prompt,
+                chat_history=messages,
+                usage_out=usage_out,
+                model_id=model_id,
+                request_id=get_request_id(),
+            )
+        except Exception as exc:
+            logger.exception("Medical RAG generation failed [request_id=%s]: %s", get_request_id(), exc)
+            meta["llm_error"] = str(exc)
+            answer = (
+                "عذراً، تعذر الاتصال بمزود الذكاء الاصطناعي مؤقتاً لإتمام الرد الطبي. يرجى المحاولة مرة أخرى بعد قليل أو حجز موعد مع الطبيب المختص."
+                if lang == "ar"
+                else "Sorry, the AI generation service is temporarily unavailable. Please try again shortly or book an appointment with the appropriate specialist."
+            )
+            return answer, retrieved_docs, meta
 
         # Layer 3: Output safety guardrail
         if answer and self.app_settings.GUARDRAILS_KEYWORD_FILTER_ENABLED:
@@ -248,7 +298,12 @@ class NLPController(BaseController):
                     out_lang, resolved_hospital, self.template_parser
                 )
 
-        if not answer:
-            answer = resolve_safe_fallback_refusal(lang, resolved_hospital, self.template_parser)
+        if not answer or not answer.strip():
+            meta["llm_error"] = "empty_response"
+            answer = (
+                "عذراً، لم يكتمل الرد من مزود الذكاء الاصطناعي حالياً. يرجى المحاولة مرة أخرى أو حجز موعد مع الطبيب المختص."
+                if lang == "ar"
+                else "Sorry, the AI generation service returned an empty response. Please try again shortly or book an appointment with the appropriate specialist."
+            )
 
         return answer, retrieved_docs, meta

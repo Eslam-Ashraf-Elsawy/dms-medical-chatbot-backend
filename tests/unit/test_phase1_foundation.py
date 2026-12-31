@@ -46,21 +46,22 @@ def test_settings_db_dialect_and_path_resolution(tmp_path, monkeypatch):
 
 
 def test_compute_resolver_cpu_gpu_and_fallback():
-    s_cpu = Settings(COMPUTE_MODE="cpu")
+    s_cpu = Settings(COMPUTE_MODE="cpu", GENERATION_BACKEND="LOCAL")
     with patch("helpers.compute._detect_cuda_available", return_value=True):
         prof = resolve_compute_profile(s_cpu)
         assert prof.active_device == "cpu"
         assert prof.whisper_compute_type == "int8"
         assert prof.whisper_model_id == s_cpu.WHISPER_MODEL_CPU
-        assert prof.generation_model_id == s_cpu.GENERATION_MODEL_CPU
+        assert prof.effective_generation_backend == "LOCAL"
+        assert prof.generation_model_id == s_cpu.LOCAL_MODEL_CPU
 
-    s_gpu = Settings(COMPUTE_MODE="gpu")
+    s_gpu = Settings(COMPUTE_MODE="gpu", GENERATION_BACKEND="LOCAL")
     with patch("helpers.compute._detect_cuda_available", return_value=True):
         prof = resolve_compute_profile(s_gpu)
         assert prof.active_device == "cuda"
         assert prof.whisper_compute_type == "float16"
         assert prof.whisper_model_id == s_gpu.WHISPER_MODEL_GPU
-        assert prof.generation_model_id == s_gpu.GENERATION_MODEL_GPU
+        assert prof.generation_model_id == s_gpu.LOCAL_MODEL_GPU
 
     with patch("helpers.compute._detect_cuda_available", return_value=False):
         prof_fallback = resolve_compute_profile(s_gpu)

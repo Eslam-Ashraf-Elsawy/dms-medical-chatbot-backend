@@ -1,6 +1,7 @@
 import logging
 import os
-from typing import List, Optional
+import shutil
+from typing import Any, Dict, List, Optional
 
 from qdrant_client import QdrantClient, models
 
@@ -51,8 +52,48 @@ class QdrantDBProvider(VectorDBInterface):
 
     def delete_collection(self, collection_name: str):
         if self.is_collection_existed(collection_name=collection_name):
-            return self.client.delete_collection(collection_name=collection_name)
+            # In QdrantLocal on Windows, delete_collection() pops the LocalCollection without
+            # calling .close() first, leaving storage.sqlite open so shutil.rmtree silently fails.
+            # Close the collection storage handle explicitly BEFORE deleting it.
+            local_client = getattr(self.client, "_client", None)
+            local_collections = getattr(local_client, "collections", None)
+            if isinstance(local_collections, dict):
+                local_col = local_collections.get(collection_name)
+                if local_col is not None and hasattr(local_col, "close"):
+                    try:
+                        local_col.close()
+                    except Exception:
+                        pass
+
+            result = self.client.delete_collection(collection_name=collection_name)
+
+            if (
+                self.db_path
+                and not self.db_path.startswith(("http://", "https://"))
+                and self.db_path != ":memory:"
+            ):
+                collection_dir = os.path.join(self.db_path, "collection", collection_name)
+                if os.path.exists(collection_dir):
+                    self.disconnect()
+                    shutil.rmtree(collection_dir, ignore_errors=True)
+                    self.connect()
+            return result
         return False
+
+    def get_collection_vector_size(self, collection_name: str) -> Optional[int]:
+        """Returns configured vector dimension for an existing Qdrant collection, or None."""
+        if not self.client or not self.is_collection_existed(collection_name=collection_name):
+            return None
+        info = self.get_collection_info(collection_name=collection_name)
+        vectors = getattr(getattr(info, "config", None), "params", None)
+        vectors_cfg = getattr(vectors, "vectors", None)
+        if hasattr(vectors_cfg, "size"):
+            return int(vectors_cfg.size)
+        if isinstance(vectors_cfg, dict) and vectors_cfg:
+            first = next(iter(vectors_cfg.values()))
+            if hasattr(first, "size"):
+                return int(first.size)
+        return None
 
     def create_collection(
         self, collection_name: str, embedding_size: int, do_reset: bool = False
@@ -69,6 +110,13 @@ class QdrantDBProvider(VectorDBInterface):
                 ),
             )
             return True
+
+        existing_size = self.get_collection_vector_size(collection_name=collection_name)
+        if existing_size is not None and existing_size != embedding_size:
+            raise ValueError(
+                f"Qdrant collection '{collection_name}' has vector size={existing_size}, "
+                f"cannot insert vectors of size={embedding_size} without do_reset=True."
+            )
         return False
 
     def insert_one(
@@ -139,15 +187,30 @@ class QdrantDBProvider(VectorDBInterface):
         vector: list,
         limit: int = 5,
         score_threshold: Optional[float] = None,
+        metadata_filter: Optional[Dict[str, Any]] = None,
     ) -> List[RetrievedDocument]:
         try:
             if not self.is_collection_existed(collection_name=collection_name):
                 logger.warning("Collection '%s' does not exist in Qdrant.", collection_name)
                 return []
 
+            query_filter = None
+            if metadata_filter:
+                conditions = [
+                    models.FieldCondition(
+                        key=f"metadata.{key}",
+                        match=models.MatchValue(value=val),
+                    )
+                    for key, val in metadata_filter.items()
+                    if val is not None
+                ]
+                if conditions:
+                    query_filter = models.Filter(must=conditions)
+
             response = self.client.query_points(
                 collection_name=collection_name,
                 query=vector,
+                query_filter=query_filter,
                 limit=limit,
                 score_threshold=score_threshold,
             )

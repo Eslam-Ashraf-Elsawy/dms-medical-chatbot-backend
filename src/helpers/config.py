@@ -3,6 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -32,25 +33,59 @@ class Settings(BaseSettings):
     VECTOR_DB_DISTANCE_METHOD: str = "cosine"
     VECTOR_DB_TIMEOUT_SECONDS: float = 10.0
 
-    # ========================= LLM Providers =========================
-    GENERATION_BACKEND: str = "OPENAI"
-    OPENAI_API_KEY: Optional[str] = "ollama"
-    OPENAI_API_URL: Optional[str] = "http://localhost:11434/v1"
-    GENERATION_MODEL_CPU: str = "qwen2.5:3b"
-    GENERATION_MODEL_GPU: str = "qwen2.5:7b"
-    GENERATION_MODEL_ID: Optional[str] = None
+    # ========================= Active Generation Provider =========================
+    # Options: "LOCAL" (Ollama / vLLM / LM Studio), "OPENROUTER", "OPENAI", "COHERE", "AZURE"
+    GENERATION_BACKEND: str = "LOCAL"
+    ALLOW_LOCAL_FALLBACK: bool = True
 
+    # 1) Local LLM Server (Ollama / vLLM / LM Studio — CPU/GPU auto unless LOCAL_MODEL_ID is set)
+    LOCAL_API_URL: str = "http://localhost:11434/v1"
+    LOCAL_API_KEY: str = "ollama"
+    LOCAL_MODEL_CPU: str = "gemma3:4b"
+    LOCAL_MODEL_GPU: str = "gemma3:4b"
+    LOCAL_MODEL_ID: Optional[str] = None
+
+    # 2) OpenRouter Cloud
+    OPENROUTER_API_KEY: Optional[str] = None
+    OPENROUTER_API_URL: str = "https://openrouter.ai/api/v1"
+    OPENROUTER_MODEL_ID: str = "openai/gpt-4o-mini"
+
+    # 3) OpenAI Direct (or custom OpenAI-compatible URL)
+    OPENAI_API_KEY: Optional[str] = None
+    OPENAI_API_URL: Optional[str] = None
+    OPENAI_MODEL_ID: str = "gpt-4o-mini"
+
+    # 4) Cohere Cloud
     COHERE_API_KEY: Optional[str] = None
+    COHERE_MODEL_ID: str = "command-a-03-2025"
+
+    # 5) Azure AI Foundry / Azure OpenAI
     AZURE_AUTH_MODE: str = "api_key"
     AZURE_OPENAI_ENDPOINT: Optional[str] = None
     AZURE_OPENAI_API_KEY: Optional[str] = None
     AZURE_OPENAI_API_VERSION: str = "2024-12-01-preview"
+    AZURE_MODEL_ID: Optional[str] = None
+
     HF_TOKEN: Optional[str] = None
 
     # ========================= Embeddings =========================
-    EMBEDDING_BACKEND: str = "LOCAL_FASTEMBED"
-    EMBEDDING_MODEL_ID: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-    EMBEDDING_MODEL_SIZE: int = 384
+    # Options: "LOCAL" (FastEmbed ONNX offline), "OPENROUTER", "OPENAI", "COHERE", "AZURE"
+    EMBEDDING_BACKEND: str = "LOCAL"
+    LOCAL_EMBEDDING_MODEL_ID: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    OPENROUTER_EMBEDDING_MODEL_ID: str = "openai/text-embedding-3-small"
+    OPENAI_EMBEDDING_MODEL_ID: str = "text-embedding-3-small"
+    COHERE_EMBEDDING_MODEL_ID: str = "embed-multilingual-v3.0"
+    AZURE_EMBEDDING_MODEL_ID: Optional[str] = None
+    # Optional explicit overrides (leave empty to use the selected backend's model/size above)
+    EMBEDDING_MODEL_ID: Optional[str] = None
+    EMBEDDING_MODEL_SIZE: Optional[int] = None
+
+    @field_validator("EMBEDDING_MODEL_SIZE", mode="before")
+    @classmethod
+    def _empty_int_to_none(cls, value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        return value
 
     # ========================= Voice Input =========================
     WHISPER_MODEL_CPU: str = "small"

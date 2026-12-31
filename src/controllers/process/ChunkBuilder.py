@@ -1,6 +1,131 @@
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
+
+_AR_CHAR_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]")
+_EN_CHAR_RE = re.compile(r"[A-Za-z]")
+
+
+def _classify_script_lang(text: str) -> Optional[str]:
+    """Detect whether text is purely/predominantly Arabic ('ar'), English ('en'), or mixed."""
+    ar_count = len(_AR_CHAR_RE.findall(text))
+    en_count = len(_EN_CHAR_RE.findall(text))
+    if ar_count == 0 and en_count == 0:
+        return None
+    if ar_count == 0:
+        return "en"
+    if en_count == 0:
+        return "ar"
+    if ar_count >= en_count * 2:
+        return "ar"
+    if en_count >= ar_count * 2:
+        return "en"
+    return "mixed"
+
+
+def _split_bilingual_heading(heading: str, lang: str) -> str:
+    """Extract the target language portion of bilingual headings ('EN | AR > Sub EN | Sub AR')."""
+    if not heading:
+        return ""
+    resolved_parts: List[str] = []
+    for part in heading.split(" > "):
+        if "|" in part:
+            left, right = [seg.strip() for seg in part.split("|", 1)]
+            left_lang = _classify_script_lang(left)
+            right_lang = _classify_script_lang(right)
+            if lang == "ar":
+                if right_lang == "ar" or (left_lang != "ar" and right):
+                    resolved_parts.append(right)
+                elif left_lang == "ar":
+                    resolved_parts.append(left)
+                else:
+                    resolved_parts.append(part.strip())
+            else:
+                if left_lang == "en" or (right_lang != "en" and left):
+                    resolved_parts.append(left)
+                elif right_lang == "en":
+                    resolved_parts.append(right)
+                else:
+                    resolved_parts.append(part.strip())
+        else:
+            resolved_parts.append(part.strip())
+    return " > ".join(p for p in resolved_parts if p)
+
+
+def _group_paragraphs_by_language(body: str) -> Dict[str, List[str]]:
+    """Separate section body paragraphs into pure 'en' and 'ar' lists with zero cross-language leakage."""
+    grouped: Dict[str, List[str]] = {"en": [], "ar": []}
+    for raw_para in re.split(r"\n{2,}", body):
+        para = raw_para.strip()
+        if not para:
+            continue
+        lang = _classify_script_lang(para)
+        if lang in ("en", "ar"):
+            grouped[lang].append(para)
+        elif lang == "mixed":
+            en_lines: List[str] = []
+            ar_lines: List[str] = []
+            for line in para.splitlines():
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                line_lang = _classify_script_lang(stripped)
+                if line_lang == "ar":
+                    ar_lines.append(stripped)
+                elif line_lang == "en":
+                    en_lines.append(stripped)
+                else:
+                    # Truly balanced line: fall back to dominant script
+                    target = (
+                        "ar"
+                        if len(_AR_CHAR_RE.findall(stripped)) >= len(_EN_CHAR_RE.findall(stripped))
+                        else "en"
+                    )
+                    (ar_lines if target == "ar" else en_lines).append(stripped)
+            if en_lines:
+                grouped["en"].append("\n".join(en_lines))
+            if ar_lines:
+                grouped["ar"].append("\n".join(ar_lines))
+        else:
+            # Neutral punctuation/numbers-only block: preserve alongside English default
+            grouped["en"].append(para)
+    return grouped
+
+
+def _build_chunks_for_paragraphs(
+    paragraphs: List[str],
+    heading: str,
+    base_meta: Dict[str, Any],
+    lang: str,
+    max_chars: int,
+    overlap_chars: int,
+) -> List["KBChunk"]:
+    if not paragraphs:
+        return []
+
+    chunks: List[KBChunk] = []
+    header_prefix = f"[{heading}]\n" if heading else ""
+    chunk_meta = {**base_meta, "section": heading, "lang": lang}
+    joined = "\n\n".join(paragraphs)
+    full_text = f"{header_prefix}{joined}"
+
+    if len(full_text) <= max_chars:
+        chunks.append(KBChunk(text=full_text, metadata=chunk_meta))
+        return chunks
+
+    buf = ""
+    for para in paragraphs:
+        candidate = f"{buf}\n\n{para}".strip() if buf else para
+        if len(header_prefix) + len(candidate) <= max_chars:
+            buf = candidate
+        else:
+            if buf:
+                chunks.append(KBChunk(text=f"{header_prefix}{buf}", metadata=dict(chunk_meta)))
+            tail = buf[-overlap_chars:].strip() if buf and overlap_chars > 0 else ""
+            buf = f"{tail}\n\n{para}".strip() if tail else para
+    if buf:
+        chunks.append(KBChunk(text=f"{header_prefix}{buf}", metadata=dict(chunk_meta)))
+    return chunks
 
 
 @dataclass
@@ -12,7 +137,8 @@ class KBChunk:
 class ChunkBuilder:
     """
     Lightweight, structure-aware Markdown chunker for bilingual medical KB documents.
-    Preserves document & section headings inside each chunk so retrieval keeps clinical context.
+    Splits bilingual sections into clean single-language chunks ('en' and 'ar') while
+    preserving document & section headings inside each chunk for high-precision retrieval.
     """
 
     @staticmethod
@@ -68,42 +194,22 @@ class ChunkBuilder:
             body = sec["body"]
             if not body:
                 continue
-            heading = sec["heading"]
-            full_text = f"[{heading}]\n{body}" if heading else body
-
-            if len(full_text) <= max_chars:
-                chunks.append(
-                    KBChunk(
-                        text=full_text,
-                        metadata={**base_meta, "section": heading},
+            raw_heading = sec["heading"]
+            grouped = _group_paragraphs_by_language(body)
+            for lang_code in ("en", "ar"):
+                paras = grouped[lang_code]
+                if not paras:
+                    continue
+                loc_heading = _split_bilingual_heading(raw_heading, lang_code)
+                chunks.extend(
+                    _build_chunks_for_paragraphs(
+                        paragraphs=paras,
+                        heading=loc_heading,
+                        base_meta=base_meta,
+                        lang=lang_code,
+                        max_chars=max_chars,
+                        overlap_chars=overlap_chars,
                     )
                 )
-            else:
-                # Split oversized section on paragraph boundaries with sliding overlap
-                paragraphs = re.split(r"\n{2,}", body)
-                buf = ""
-                for para in paragraphs:
-                    candidate = f"{buf}\n\n{para}".strip() if buf else para
-                    header_prefix = f"[{heading}]\n" if heading else ""
-                    if len(header_prefix) + len(candidate) <= max_chars:
-                        buf = candidate
-                    else:
-                        if buf:
-                            chunks.append(
-                                KBChunk(
-                                    text=f"{header_prefix}{buf}",
-                                    metadata={**base_meta, "section": heading},
-                                )
-                            )
-                        tail = buf[-overlap_chars:].strip() if buf and overlap_chars > 0 else ""
-                        buf = f"{tail}\n\n{para}".strip() if tail else para
-                if buf:
-                    header_prefix = f"[{heading}]\n" if heading else ""
-                    chunks.append(
-                        KBChunk(
-                            text=f"{header_prefix}{buf}",
-                            metadata={**base_meta, "section": heading},
-                        )
-                    )
 
         return chunks

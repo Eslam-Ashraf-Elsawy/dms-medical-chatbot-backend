@@ -85,20 +85,18 @@ def test_template_parser_bilingual_resolution():
 
 def test_llm_provider_factory_and_openai_non_mutating_json_mode():
     settings = Settings(
-        GENERATION_BACKEND="OPENAI",
+        GENERATION_BACKEND="LOCAL",
         EMBEDDING_BACKEND="LOCAL_FASTEMBED",
-        OPENAI_API_KEY="ollama",
-        OPENAI_API_URL="http://localhost:11434/v1",
         COMPUTE_MODE="cpu",
     )
     profile = resolve_compute_profile(settings)
     factory = LLMProviderFactory(settings, compute_profile=profile)
 
     with patch("stores.llm.providers.OpenAIProvider.OpenAI"):
-        gen = factory.create(LLMEnums.OPENAI.value)
+        gen = factory.create(LLMEnums.LOCAL.value)
         assert isinstance(gen, OpenAIProvider)
         gen.set_generation_model(profile.generation_model_id)
-        assert gen.generation_model_id == "qwen2.5:3b"
+        assert gen.generation_model_id == settings.LOCAL_MODEL_CPU
 
         history = [{"role": OpenAIEnums.SYSTEM.value, "content": "sys"}]
         gen._chat_completion_with_retry = MagicMock(

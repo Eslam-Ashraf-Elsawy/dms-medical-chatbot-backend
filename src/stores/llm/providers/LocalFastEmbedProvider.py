@@ -11,17 +11,28 @@ EMBEDDING_DIMENSIONS: Dict[str, int] = {
     "baai/bge-m3": 1024,
     "intfloat/multilingual-e5-small": 384,
     "intfloat/multilingual-e5-large": 1024,
+    "openai/text-embedding-3-small": 1536,
+    "text-embedding-3-small": 1536,
+    "openai/text-embedding-3-large": 3072,
+    "text-embedding-3-large": 3072,
+    "embed-multilingual-v3.0": 1024,
+    "embed-english-v3.0": 1024,
+    "qwen/qwen3-embedding-8b": 4096,
 }
 
 
 def infer_embedding_size(model_id: str, default_size: int = 384) -> int:
-    """Infers vector dimension for known multilingual models."""
+    """Infers vector dimension for known local and cloud multilingual embedding models."""
     if not model_id:
         return default_size
     key = model_id.strip().lower()
     if key in EMBEDDING_DIMENSIONS:
         return EMBEDDING_DIMENSIONS[key]
-    if "bge-m3" in key or "e5-large" in key or "cohere" in key:
+    if "qwen3-embedding-8b" in key:
+        return 4096
+    if "text-embedding-3-small" in key or "ada-002" in key:
+        return 1536
+    if "bge-m3" in key or "e5-large" in key or "cohere" in key or "embed-multilingual" in key or "embed-english" in key:
         return 1024
     if "large" in key and "minilm" not in key:
         return 3072
@@ -89,11 +100,20 @@ class LocalFastEmbedProvider(LLMInterface):
                     model_file="onnx/model.onnx",
                 )
 
-        providers: Optional[List[str]] = None
+        providers: List[str] = ["CPUExecutionProvider"]
         if self.device == "cuda":
-            providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-        else:
-            providers = ["CPUExecutionProvider"]
+            try:
+                import onnxruntime as ort
+
+                available = set(ort.get_available_providers())
+                if "CUDAExecutionProvider" in available:
+                    providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+                else:
+                    logger.info(
+                        "CUDAExecutionProvider not installed in onnxruntime; using CPUExecutionProvider directly."
+                    )
+            except Exception:
+                providers = ["CPUExecutionProvider"]
 
         kwargs: Dict[str, Any] = {"model_name": model_id, "providers": providers}
         if self.cache_dir:

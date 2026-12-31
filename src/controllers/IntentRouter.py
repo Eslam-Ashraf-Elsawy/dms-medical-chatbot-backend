@@ -4,7 +4,7 @@ import re
 from enum import Enum
 from typing import Any, Dict, Optional, Sequence
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from controllers.BaseController import BaseController
 from helpers.entity_matcher import (
@@ -37,6 +37,22 @@ ACTION_INTENTS = {
 }
 
 
+_NULL_LITERAL_STRINGS = frozenset(
+    {
+        "",
+        "null",
+        "none",
+        "n/a",
+        "na",
+        "nil",
+        "undefined",
+        "unknown",
+        "غير محدد",
+        "لا يوجد",
+    }
+)
+
+
 class RouterLLMOutput(BaseModel):
     intent: IntentType = IntentType.MEDICAL_QUESTION
     doctor_name: Optional[str] = None
@@ -44,6 +60,19 @@ class RouterLLMOutput(BaseModel):
     branch: Optional[str] = None
     patient_note: Optional[str] = None
     standalone_query: Optional[str] = None
+
+    @field_validator(
+        "doctor_name", "specialty", "branch", "patient_note", "standalone_query", mode="before"
+    )
+    @classmethod
+    def _coerce_null_literals(cls, value: Any) -> Any:
+        """Convert stringified null placeholders emitted by smaller LLMs into Python None."""
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip()
+        if cleaned.lower() in _NULL_LITERAL_STRINGS:
+            return None
+        return cleaned
 
 
 class RouterResult(BaseModel):
@@ -89,14 +118,16 @@ _FALLBACK_SPECS_RE = re.compile(
     flags=re.IGNORECASE,
 )
 _FALLBACK_BRANCHES_RE = re.compile(
-    r"(?:\b(?:branches|locations?|addresses)\b|(?:الفروع|فروعكم|فروع|عناوين|العناوين|اماكن|أماكن))",
+    r"(?:\b(?:branches|locations?|located|addresses|where\s+are\s+you)\b|"
+    r"(?<![\u0621-\u064A])(?:الفروع|فروعكم|فروع|عناوين|العناوين|اماكن|أماكن|فين|موقعكم|مواقع))",
     flags=re.IGNORECASE,
 )
 _FALLBACK_SYMPTOM_RE = re.compile(
     r"(?:\b(?:pain|ache|headache|fever|cough|dizzy|dizziness|rash|bleeding|vomit|nausea|"
     r"breath|breathing|symptoms?|hurt|hurts|swelling|allergy|sore\s+throat|stomach|knee)\b|"
-    r"(?:ألم|الم|وجع|صداع|حرار[ةه]|سخون[ةه]|كح[ةه]|سعال|دوخ[ةه]|طفح|نزيف|ترجيع|غثيان|"
-    r"ضيق\s+ت?نفس|أعراض|اعراض|تعبان|مريض|حساسية|التهاب|احتقان|مغص|اسهال|إسهال|ركب[ةه]))",
+    r"(?<![\u0621-\u064A])(?:و|ب|ف|ال|وال|بال)?(?:ألم|الم|وجع|صداع|حرار[ةه]|سخون[ةه]|"
+    r"كح[ةه]|سعال|دوخ[ةه]|طفح|نزيف|ترجيع|غثيان|ضيق\s+(?:ال)?ت?نفس|أعراض|اعراض|"
+    r"تعبان|مريض|حساسية|التهاب|احتقان|مغص|اسهال|إسهال|ركب[ةه]|ركبتي)(?![\u0621-\u064A]))",
     flags=re.IGNORECASE,
 )
 
@@ -193,9 +224,9 @@ class IntentRouter(BaseController):
             '1. "medical_question": User describes symptoms, asks about a condition, pre-visit prep, medications/home care, OR asks an implicit medical follow-up (e.g., "What if it doesn\'t improve in 2 days?", "طب لو مخفش أعمل إيه؟", "Is it contagious?").\n'
             '2. "book_appointment": User wants to CREATE or COMPLETE a new appointment booking (e.g., "Book with Dr. X", "Yes, Cairo branch", "احجزلي مع دكتور Y"). Do NOT use this for reviewing past bookings.\n'
             '3. "list_bookings": User asks to REVIEW or CHECK appointments already booked in this session (e.g., "What did I book?", "Show my appointments", "ممكن نراجع مع بعض أنا حجزت إيه بالضبط؟", "حجوزاتي إيه؟").\n'
-            '4. "list_doctors": User asks who the doctors/physicians are or seeks specialists (e.g., "Who are the cardiologists?", "مين دكاترة العظام؟", "مين من الدكتره انف واذن؟", "عايز دكاترة جلدية", including colloquial Egyptian Arabic or minor typos like الدكتره/انف واذن, or branch follow-ups like "What about Riyadh?").\n'
-            '5. "list_specializations": User asks what medical specializations/departments/clinics exist (all or at a specific branch).\n'
-            '6. "list_branches": User asks about hospital branches, locations, addresses, or phone numbers.\n'
+            '4. "list_doctors": User asks who the doctors/physicians are OR whether doctors exist for a specialty (e.g., "Who are the cardiologists?", "Do you have dental doctors?", "عندكم دكاترة طب الأسنان؟", "مين دكاترة العظام؟"). Always choose this whenever the user asks about doctors/دكاترة/أطباء (without booking), even if the specialty is missing from the directory.\n'
+            '5. "list_specializations": User asks WHAT medical specialties/departments/clinics are offered (without asking for doctors/دكاترة/أطباء). NEVER use this for "where" / location / address questions.\n'
+            '6. "list_branches": User asks WHERE the hospital/clinics/branches are located OR whether the hospital has a location/clinic/branch in a city ("where ... located", "locations", "addresses", "branches", "phones", "فين", "عنوان", "هل ليكم مكان/فرع في <مدينة>؟", "Do you have a clinic in <city>?"). Always prefer this for any location question.\n'
             '7. "greeting_or_other": Greetings, thanks, off-topic chat, OR conversational recall about non-booking parts of the chat (e.g., "What symptoms did I tell you earlier?").\n\n'
             f"Hospital branches: {branches_list}\n"
             f"Specializations: {specs_list}\n"
@@ -206,9 +237,15 @@ class IntentRouter(BaseController):
             + "\nOutput ONLY valid JSON matching:\n"
             '{"intent": "...", "doctor_name": string|null, "specialty": string|null, '
             '"branch": string|null, "patient_note": string|null, "standalone_query": string}\n'
-            "Guidelines:\n"
-            "- Prefer exact DB codes (e.g. 'cairo', 'orthopedics') for known branches/specializations.\n"
-            "- If the user asks about an UNKNOWN branch/specialty/doctor (not in the hospital lists, like 'Dubai' or 'Dr. John'), extract that exact string verbatim so the validator reports not_found.\n"
+            "Extraction & Grounding Rules (Two-Phase Grounding — CRITICAL):\n"
+            "- Output JSON null (NOT the string \"null\" or \"none\") whenever a slot is absent.\n"
+            "- For known entities in the hospital lists above, output the canonical DB code.\n"
+            "- CLOSED-WORLD NEGATIVE RULE: If the user mentions a city, branch, department/specialty, or doctor NOT in the lists above, extract that exact phrase verbatim as mentioned by the user. NEVER substitute, guess, or force an unlisted entity into the 'closest' listed one.\n"
+            "Negative OOV Examples:\n"
+            '- User: "Where are your hospital clinics located?" -> {"intent": "list_branches", "doctor_name": null, "specialty": null, "branch": null, "patient_note": null, "standalone_query": "Where are your hospital clinics located?"}\n'
+            '- User: "هل ليكم فرع أو عيادة في جدة؟" -> {"intent": "list_branches", "doctor_name": null, "specialty": null, "branch": "جدة", "patient_note": null, "standalone_query": "هل ليكم فرع أو عيادة في جدة؟"}\n'
+            '- User: "عندكم قسم المسالك البولية في القاهرة؟" -> {"intent": "list_doctors", "doctor_name": null, "specialty": "المسالك البولية", "branch": "cairo", "patient_note": null, "standalone_query": "عندكم قسم المسالك البولية في القاهرة؟"}\n'
+            '- User: "Do you have clinics in Jeddah?" -> {"intent": "list_branches", "doctor_name": null, "specialty": null, "branch": "Jeddah", "patient_note": null, "standalone_query": "Do you have clinics in Jeddah?"}\n'
             "- If booking_state is 'idle' and the user names a specific doctor WITHOUT stating a specialty or branch in their latest message (e.g. switching doctors), set specialty and branch to null.\n"
             "- For implicit medical follow-ups (like 'What if fever persists?'), rewrite standalone_query into a self-contained medical search query preserving symptoms from recent turns."
         )
@@ -266,10 +303,47 @@ class IntentRouter(BaseController):
 
         if msg_branch is not None:
             llm_res.branch_query = msg_branch.code
+        elif llm_res.branch_query:
+            # Guard against full-sentence copying or hallucinated DB branch on general branch listing
+            norm_b = normalize_entity_text(llm_res.branch_query)
+            if (
+                norm_b == normalize_entity_text(message)
+                or len(llm_res.branch_query.split()) > 4
+                or "?" in llm_res.branch_query
+                or "؟" in llm_res.branch_query
+                or (
+                    llm_res.intent == IntentType.LIST_BRANCHES
+                    and DirectoryMatcher.match_branch(llm_res.branch_query, snapshot.branches)
+                    is not None
+                )
+            ):
+                llm_res.branch_query = None
+
         if msg_spec is not None:
             llm_res.specialty_query = msg_spec.code
-        if not llm_res.doctor_query and len(msg_docs) == 1:
+        elif llm_res.specialty_query:
+            # A branch name returned inside `specialty` is an LLM slot confusion, never a specialty
+            if (
+                DirectoryMatcher.match_branch(llm_res.specialty_query, snapshot.branches) is not None
+                and DirectoryMatcher.match_specialization(
+                    llm_res.specialty_query, snapshot.specializations
+                )
+                is None
+            ) or normalize_entity_text(llm_res.specialty_query) == normalize_entity_text(message):
+                llm_res.specialty_query = None
+        if len(msg_docs) == 1:
             llm_res.doctor_query = msg_docs[0].name_en
+        elif len(msg_docs) > 1:
+            llm_narrowed = (
+                DirectoryMatcher.find_matching_doctors(llm_res.doctor_query, msg_docs)
+                if llm_res.doctor_query
+                else []
+            )
+            llm_res.doctor_query = (
+                llm_narrowed[0].name_en
+                if len(llm_narrowed) == 1
+                else normalize_entity_text(message)
+            )
 
         if (
             llm_res.intent == IntentType.BOOK_APPOINTMENT
@@ -288,7 +362,158 @@ class IntentRouter(BaseController):
             ):
                 llm_res.branch_query = None
 
+        # Anti-hallucination unknown-entity guard:
+        # If deterministic matcher found NO DB match in the message, yet the message explicitly
+        # states a branch/doctor/specialty phrase, reject any unrelated DB coercion from LLM
+        # and preserve the explicit phrase so the controller reports *_not_found.
+        if msg_branch is None:
+            unknown_branch = IntentRouter._extract_explicit_branch_phrase(message)
+            if unknown_branch and (
+                llm_res.branch_query is None
+                or DirectoryMatcher.match_branch(llm_res.branch_query, snapshot.branches) is not None
+            ):
+                llm_res.branch_query = unknown_branch
+
+        if not msg_docs and llm_res.intent == IntentType.BOOK_APPOINTMENT:
+            unknown_doctor = IntentRouter._extract_explicit_doctor_phrase(message, snapshot)
+            if unknown_doctor and (
+                llm_res.doctor_query is None
+                or bool(DirectoryMatcher.find_matching_doctors(llm_res.doctor_query, snapshot.doctors))
+            ):
+                llm_res.doctor_query = unknown_doctor
+
+        if (
+            msg_spec is None
+            and llm_res.intent in (IntentType.LIST_DOCTORS, IntentType.LIST_SPECIALIZATIONS)
+        ):
+            unknown_spec = IntentRouter._extract_explicit_specialty_phrase(message, snapshot)
+            if unknown_spec and (
+                llm_res.specialty_query is None
+                or DirectoryMatcher.match_specialization(
+                    llm_res.specialty_query, snapshot.specializations
+                )
+                is not None
+            ):
+                llm_res.specialty_query = unknown_spec
+
         return llm_res
+
+    @staticmethod
+    def _extract_explicit_branch_phrase(message: str) -> Optional[str]:
+        generic_tokens = {
+            "which", "any", "every", "each", "all", "this", "that", "your", "our",
+            "the", "hospital", "medical", "closest", "nearest", "available",
+            "ايه", "إيه", "اي", "أي", "كل", "جميع", "المستشفى", "المتاح", "المتاحه", "المتاحة",
+        }
+        en_m = re.search(
+            r"\b(?:at|in|from)\s+(?:the\s+)?([A-Za-z][A-Za-z\s-]{1,30}?)\s+branch\b",
+            message,
+            flags=re.IGNORECASE,
+        )
+        if en_m:
+            cand = en_m.group(1).strip()
+            if cand and normalize_entity_text(cand) not in generic_tokens:
+                return cand
+        ar_m = re.search(
+            r"(?:في|بـ?)?\s*فرع\s+([\u0621-\u064A\s]{2,30}?)(?:\s*[؟?!.]|\s+(?:ايه|إيه|من|عندكم|متاح|المتاح[ةه])|$)",
+            message,
+        )
+        if ar_m:
+            cand = ar_m.group(1).strip()
+            if cand and normalize_entity_text(cand) not in generic_tokens:
+                return cand
+        return None
+
+    @staticmethod
+    def _extract_explicit_doctor_phrase(
+        message: str, snapshot: DirectorySnapshot
+    ) -> Optional[str]:
+        generic_tokens = {
+            "who", "any", "which", "good", "best", "available", "specialist", "doctor",
+            "مين", "اي", "أي", "كويس", "شاطر", "ممتاز", "متاح", "موجود", "تخصص",
+        }
+        en_m = re.search(
+            r"\b(?:dr\.?|doctor)\s+([A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*)?)\b",
+            message,
+            flags=re.IGNORECASE,
+        )
+        if en_m:
+            raw_tokens = en_m.group(1).split()
+            stop_after = {"in", "at", "from", "for", "with", "on", "to", "branch", "please"}
+            kept = []
+            for tok in raw_tokens:
+                if tok.lower() in stop_after:
+                    break
+                kept.append(tok)
+            cand = " ".join(kept).strip()
+            if (
+                cand
+                and normalize_entity_text(cand) not in generic_tokens
+                and DirectoryMatcher.match_specialization(cand, snapshot.specializations) is None
+                and DirectoryMatcher.match_branch(cand, snapshot.branches) is None
+            ):
+                return f"Dr. {cand}"
+
+        ar_m = re.search(
+            r"(?:د\.|دكتور[ةه]?)\s+([\u0621-\u064A]+(?:\s+[\u0621-\u064A]+)?)",
+            message,
+        )
+        if ar_m:
+            raw_tokens = ar_m.group(1).split()
+            stop_after = {"في", "ب", "من", "عن", "فرع", "تخصص", "ممكن", "عندكم", "متاح"}
+            kept = []
+            for tok in raw_tokens:
+                if normalize_entity_text(tok) in stop_after:
+                    break
+                kept.append(tok)
+            cand = " ".join(kept).strip()
+            if (
+                cand
+                and normalize_entity_text(cand) not in generic_tokens
+                and DirectoryMatcher.match_specialization(cand, snapshot.specializations) is None
+                and DirectoryMatcher.match_branch(cand, snapshot.branches) is None
+            ):
+                return f"د. {cand}"
+        return None
+
+    @staticmethod
+    def _extract_explicit_specialty_phrase(
+        message: str, snapshot: DirectorySnapshot
+    ) -> Optional[str]:
+        generic_tokens = {
+            "the", "all", "any", "your", "our", "hospital", "medical", "available",
+            "المستشفى", "الفرع", "الكل", "جميع", "هنا", "عندكم", "متاح", "متاحه", "متاحة",
+            "متاحين", "موجودين", "المتاح", "المتاحه", "المتاحة", "المتاحين", "الموجود",
+            "الموجوده", "الموجودة", "الموجودين", "ايه", "إيه", "اي", "أي", "مين",
+        }
+        ar_m = re.search(
+            r"(?:دكاتر[ةه]|أطباء|اطباء|الاطباء|تخصص|عياد[ةه])\s+([\u0621-\u064A\s]{2,35}?)(?:\s+(?:في|بـ?|فرع|الموجود|المتاح)|[؟?!.]|$)",
+            message,
+        )
+        if ar_m:
+            cand = ar_m.group(1).strip()
+            norm_cand = normalize_entity_text(cand)
+            if (
+                cand
+                and norm_cand not in generic_tokens
+                and DirectoryMatcher.match_branch(cand, snapshot.branches) is None
+            ):
+                return cand
+        en_m = re.search(
+            r"\b([A-Za-z][A-Za-z\s/-]{2,30}?)\s+(?:doctors?|physicians?|specialists?|department|clinic)\b",
+            message,
+            flags=re.IGNORECASE,
+        )
+        if en_m:
+            cand = en_m.group(1).strip()
+            norm_cand = normalize_entity_text(cand)
+            if (
+                cand
+                and norm_cand not in generic_tokens
+                and DirectoryMatcher.match_branch(cand, snapshot.branches) is None
+            ):
+                return cand
+        return None
 
     def _deterministic_fallback(
         self,
@@ -301,7 +526,7 @@ class IntentRouter(BaseController):
         matched_spec = DirectoryMatcher.match_specialization(message, snapshot.specializations)
         matched_docs = DirectoryMatcher.find_matching_doctors(message, snapshot.doctors)
 
-        branch_q = matched_branch.code if matched_branch else None
+        branch_q = matched_branch.code if matched_branch else self._extract_explicit_branch_phrase(message)
         spec_q = matched_spec.code if matched_spec else None
         doc_q: Optional[str] = None
         if matched_docs:
@@ -315,12 +540,18 @@ class IntentRouter(BaseController):
             and not _FALLBACK_SYMPTOM_RE.search(message)
         ):
             intent = IntentType.BOOK_APPOINTMENT
+            if doc_q is None:
+                doc_q = self._extract_explicit_doctor_phrase(message, snapshot)
         elif _FALLBACK_DOCTORS_RE.search(message) and not _FALLBACK_SYMPTOM_RE.search(message):
             intent = IntentType.LIST_DOCTORS
-        elif _FALLBACK_SPECS_RE.search(message) and not _FALLBACK_SYMPTOM_RE.search(message):
-            intent = IntentType.LIST_SPECIALIZATIONS
+            if spec_q is None:
+                spec_q = self._extract_explicit_specialty_phrase(message, snapshot)
         elif _FALLBACK_BRANCHES_RE.search(message) and not _FALLBACK_SYMPTOM_RE.search(message):
             intent = IntentType.LIST_BRANCHES
+        elif _FALLBACK_SPECS_RE.search(message) and not _FALLBACK_SYMPTOM_RE.search(message):
+            intent = IntentType.LIST_SPECIALIZATIONS
+            if spec_q is None:
+                spec_q = self._extract_explicit_specialty_phrase(message, snapshot)
         else:
             intent = IntentType.MEDICAL_QUESTION
 

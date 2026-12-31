@@ -1,18 +1,23 @@
 import asyncio
 import json
 import logging
+import sys
 from pathlib import Path
 from typing import Optional
 
-import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+_SRC_DIR = str(Path(__file__).resolve().parents[1])
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
 
-from controllers.NLPController import NLPController
-from controllers.process.ChunkBuilder import ChunkBuilder, KBChunk
-from helpers.compute import resolve_compute_profile
-from helpers.config import PROJECT_ROOT, get_settings
-from models.database import build_async_engine, build_session_factory
-from models.db_schemes import (
+import sqlalchemy as sa  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker  # noqa: E402
+
+from controllers.NLPController import NLPController  # noqa: E402
+from controllers.process.ChunkBuilder import ChunkBuilder, KBChunk  # noqa: E402
+from helpers.compute import resolve_compute_profile  # noqa: E402
+from helpers.config import PROJECT_ROOT, get_settings  # noqa: E402
+from models.database import build_async_engine, build_session_factory  # noqa: E402
+from models.db_schemes import (  # noqa: E402
     Base,
     Branch,
     BranchSpecialization,
@@ -20,8 +25,8 @@ from models.db_schemes import (
     HospitalGroup,
     Specialization,
 )
-from stores.llm.providers.LocalFastEmbedProvider import LocalFastEmbedProvider
-from stores.vectordb.VectorDBProviderFactory import VectorDBProviderFactory
+from stores.llm.LLMProviderFactory import LLMProviderFactory  # noqa: E402
+from stores.vectordb.VectorDBProviderFactory import VectorDBProviderFactory  # noqa: E402
 
 logger = logging.getLogger("dms_medical.seed")
 
@@ -166,14 +171,15 @@ async def run_seed_and_index(do_reset_vectors: bool = True) -> None:
     vectordb_client = VectorDBProviderFactory(settings).create(settings.VECTOR_DB_BACKEND)
     vectordb_client.connect()
     try:
-        embedding_client = LocalFastEmbedProvider(
-            device=compute_profile.embedding_device,
-            cache_dir=settings.MODEL_CACHE_DIR,
-            default_input_max_characters=settings.INPUT_DEFAULT_MAX_CHARACTERS,
-        )
+        llm_factory = LLMProviderFactory(settings, compute_profile=compute_profile)
+        embedding_client = llm_factory.create(compute_profile.effective_embedding_backend)
+        if embedding_client is None:
+            raise RuntimeError(
+                f"Unsupported or unconfigured EMBEDDING_BACKEND='{compute_profile.effective_embedding_backend}'."
+            )
         embedding_client.set_embedding_model(
-            model_id=settings.EMBEDDING_MODEL_ID,
-            embedding_size=settings.EMBEDDING_MODEL_SIZE,
+            model_id=compute_profile.embedding_model_id,
+            embedding_size=compute_profile.embedding_model_size,
         )
         indexed = index_medical_knowledge_base(
             vectordb_client=vectordb_client,

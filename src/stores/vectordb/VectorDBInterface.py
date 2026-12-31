@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from models.db_schemes.rag import RetrievedDocument
 
@@ -65,6 +65,7 @@ class VectorDBInterface(ABC):
         vector: list,
         limit: int = 5,
         score_threshold: Optional[float] = None,
+        metadata_filter: Optional[Dict[str, Any]] = None,
     ) -> List[RetrievedDocument]:
         pass
 

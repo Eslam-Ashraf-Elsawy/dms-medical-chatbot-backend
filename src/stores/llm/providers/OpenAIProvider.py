@@ -1,14 +1,31 @@
 import logging
 from typing import Any, Dict, Optional
 
-from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI, RateLimitError
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    BadRequestError,
+    OpenAI,
+    RateLimitError,
+)
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from helpers.config import get_settings
 from stores.llm.LLMEnums import OpenAIEnums
 from stores.llm.LLMInterface import LLMInterface
 
 logger = logging.getLogger("dms_medical.llm.openai")
+
+
+def _is_retryable_openai_error(exc: BaseException) -> bool:
+    """Retry transient network/rate-limit/5xx errors; fail fast on 400/401/403/404."""
+    if isinstance(exc, (RateLimitError, APIConnectionError, APITimeoutError)):
+        return True
+    if isinstance(exc, APIStatusError):
+        status = getattr(exc, "status_code", None)
+        return status is None or status in (408, 429) or status >= 500
+    return False
 
 
 class OpenAIProvider(LLMInterface):
@@ -43,6 +60,8 @@ class OpenAIProvider(LLMInterface):
         }
         if self.api_url:
             client_params["base_url"] = self.api_url
+            if "openrouter.ai" in self.api_url.lower():
+                client_params["default_headers"] = {"X-Title": settings.APP_NAME}
 
         self.client = OpenAI(**client_params)
 
@@ -107,7 +126,18 @@ class OpenAIProvider(LLMInterface):
             usage_out["completion_tokens"] = response.usage.completion_tokens or 0
             usage_out["total_tokens"] = response.usage.total_tokens or 0
 
-        return response.choices[0].message.content
+        content = response.choices[0].message.content
+        if not content or not content.strip():
+            finish_reason = getattr(response.choices[0], "finish_reason", None)
+            logger.warning(
+                "Model '%s' returned empty content (finish_reason=%s)%s",
+                model_to_use,
+                finish_reason,
+                tag,
+            )
+            return None
+
+        return content
 
     def embed_text(
         self,
@@ -137,9 +167,7 @@ class OpenAIProvider(LLMInterface):
     @retry(
         stop=stop_after_attempt(get_settings().MAX_PROVIDER_RETRIES),
         wait=wait_exponential(multiplier=1, min=1, max=8),
-        retry=retry_if_exception_type(
-            (RateLimitError, APIConnectionError, APIStatusError, APITimeoutError)
-        ),
+        retry=retry_if_exception(_is_retryable_openai_error),
         reraise=True,
     )
     def _chat_completion_with_retry(
@@ -158,14 +186,22 @@ class OpenAIProvider(LLMInterface):
         }
         if response_format is not None:
             params["response_format"] = response_format
-        return self.client.chat.completions.create(**params)
+        try:
+            return self.client.chat.completions.create(**params)
+        except BadRequestError:
+            if "response_format" in params:
+                logger.warning(
+                    "Model '%s' rejected response_format; retrying once without it.",
+                    model_id,
+                )
+                params.pop("response_format", None)
+                return self.client.chat.completions.create(**params)
+            raise
 
     @retry(
         stop=stop_after_attempt(get_settings().MAX_PROVIDER_RETRIES),
         wait=wait_exponential(multiplier=1, min=1, max=5),
-        retry=retry_if_exception_type(
-            (RateLimitError, APIConnectionError, APIStatusError, APITimeoutError)
-        ),
+        retry=retry_if_exception(_is_retryable_openai_error),
         reraise=True,
     )
     def _embeddings_create_with_retry(self, model_id: str, input_data: list):
