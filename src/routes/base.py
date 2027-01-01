@@ -43,6 +43,7 @@ async def health_check(request: Request):
     except Exception:
         qdrant_ok = False
 
+    stt_client = getattr(request.app.state, "stt_client", None)
     all_ok = db_ok and qdrant_ok
     status_code = status.HTTP_200_OK if all_ok else status.HTTP_503_SERVICE_UNAVAILABLE
     return JSONResponse(
@@ -72,8 +73,11 @@ async def health_check(request: Request):
                 "embedding_model": compute_profile.embedding_model_id,
                 "embedding_size": compute_profile.embedding_model_size,
                 "embedding_fallback_reason": compute_profile.embedding_fallback_reason,
+                "stt_backend": settings.STT_BACKEND,
+                "stt_model": getattr(stt_client, "model_id", None) or compute_profile.whisper_model_id,
                 "whisper_model": compute_profile.whisper_model_id,
                 "whisper_compute_type": compute_profile.whisper_compute_type,
+                "whisper_available": bool(stt_client and stt_client.is_available()),
             },
         },
     )
