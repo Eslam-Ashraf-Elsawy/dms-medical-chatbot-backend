@@ -10,6 +10,7 @@ from controllers.ConversationController import ConversationController
 from controllers.HospitalActionController import HospitalActionController
 from controllers.IntentRouter import IntentRouter
 from controllers.NLPController import NLPController
+from controllers.VoiceController import VoiceController, build_domain_stt_prompt
 from helpers.compute import resolve_compute_profile
 from helpers.config import get_settings
 from helpers.middleware import (
@@ -24,9 +25,11 @@ from models.SessionModel import SessionModel
 from routes.base import base_router
 from routes.chat import chat_router
 from routes.hospital import hospital_router
+from routes.voice import voice_router
 from scripts.seed_and_index import seed_hospital_database
 from stores.llm.LLMProviderFactory import LLMProviderFactory
 from stores.llm.templates.template_parser import TemplateParser
+from stores.stt.STTProviderFactory import STTProviderFactory
 from stores.vectordb.VectorDBProviderFactory import VectorDBProviderFactory
 
 logger = logging.getLogger("dms_medical")
@@ -115,6 +118,18 @@ async def lifespan(app: FastAPI):
     app.state.intent_router = intent_router
     app.state.conversation_controller = conversation_controller
 
+    stt_factory = STTProviderFactory(settings, compute_profile=compute_profile)
+    stt_client = stt_factory.create()
+    directory_snapshot = await action_controller.load_directory_snapshot()
+    domain_stt_prompt = build_domain_stt_prompt(
+        directory_snapshot,
+        extra_prompt=settings.WHISPER_INITIAL_PROMPT,
+        max_chars=settings.WHISPER_PROMPT_MAX_CHARS,
+    )
+    voice_controller = VoiceController(stt_client=stt_client, domain_prompt=domain_stt_prompt)
+    app.state.stt_client = stt_client
+    app.state.voice_controller = voice_controller
+
     logger.info(
         "Initialized %s | db=%s | device=%s | llm=%s (%s) | embed=%s (%s) | whisper=%s (%s)",
         settings.APP_NAME,
@@ -179,6 +194,7 @@ def create_app() -> FastAPI:
     app.include_router(base_router)
     app.include_router(chat_router)
     app.include_router(hospital_router)
+    app.include_router(voice_router)
     return app
 
 

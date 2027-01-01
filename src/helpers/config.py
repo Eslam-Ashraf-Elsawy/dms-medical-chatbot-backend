@@ -88,10 +88,30 @@ class Settings(BaseSettings):
         return value
 
     # ========================= Voice Input =========================
+    # Options: "LOCAL" (faster-whisper offline) | "OPENAI" / "GROQ" (cloud audio/transcriptions)
+    STT_BACKEND: str = "LOCAL"
+    OPENAI_STT_API_KEY: Optional[str] = None
+    OPENAI_STT_API_URL: Optional[str] = None
+    OPENAI_STT_MODEL_ID: str = "whisper-1"
+    STT_TIMEOUT_SECONDS: float = 30.0
     WHISPER_MODEL_CPU: str = "small"
     WHISPER_MODEL_GPU: str = "large-v3-turbo"
     WHISPER_MODEL_ID: Optional[str] = None
+    WHISPER_DEVICE: str = "auto"  # "auto" | "cpu" | "cuda"
+    WHISPER_BEAM_SIZE: int = 5
+    WHISPER_VAD_FILTER: bool = True
+    WHISPER_INITIAL_PROMPT: Optional[str] = None
+    WHISPER_PROMPT_MAX_CHARS: int = 500
     MAX_AUDIO_SIZE_MB: int = 25
+    ALLOWED_AUDIO_EXTENSIONS: str = ".wav,.mp3,.m4a,.ogg,.webm,.flac,.mp4,.aac"
+
+    @property
+    def allowed_audio_extensions_set(self) -> set[str]:
+        return {
+            (ext.strip().lower() if ext.strip().startswith(".") else f".{ext.strip().lower()}")
+            for ext in (self.ALLOWED_AUDIO_EXTENSIONS or "").split(",")
+            if ext.strip()
+        }
 
     # ========================= Generation, RAG & Memory Params =========================
     GENERATION_TIMEOUT_SECONDS: float = 60.0
