@@ -68,6 +68,15 @@ class LLMProviderFactory:
                 default_generation_temperature=self.config.GENERATION_DEFAULT_TEMPERATURE,
             )
 
+        if provider_upper == LLMEnums.GEMINI.value:
+            return OpenAIProvider(
+                api_key=self.config.GEMINI_API_KEY,
+                api_url=self.config.GEMINI_LLM_API_URL,
+                default_input_max_characters=self.config.INPUT_DEFAULT_MAX_CHARACTERS,
+                default_generation_max_output_tokens=self.config.GENERATION_DEFAULT_MAX_TOKENS,
+                default_generation_temperature=self.config.GENERATION_DEFAULT_TEMPERATURE,
+            )
+
         if provider_upper in (LLMEnums.LOCAL_FASTEMBED.value, "LOCAL_FASTEMBED", "FASTEMBED"):
             device = self.compute_profile.embedding_device if self.compute_profile else "cpu"
             return LocalFastEmbedProvider(

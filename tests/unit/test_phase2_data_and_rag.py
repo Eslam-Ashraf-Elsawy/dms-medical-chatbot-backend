@@ -57,9 +57,9 @@ async def test_seed_hospital_database_is_idempotent(tmp_path):
     counts_1 = await seed_hospital_database(session_factory)
     counts_2 = await seed_hospital_database(session_factory)
     assert counts_1 == counts_2
-    assert counts_1["branches"] == 4
+    assert counts_1["branches"] == 6
     assert counts_1["specializations"] == 10
-    assert counts_1["doctors"] == 26
+    assert counts_1["doctors"] == 34
 
     hosp = HospitalModel(session_factory)
     branches = await hosp.list_branches()
@@ -75,6 +75,13 @@ async def test_seed_hospital_database_is_idempotent(tmp_path):
         "Dr. Khalid Al-Mansouri",
         "Dr. Layla Nasser",
     }
+
+    # Single Source of Truth: every branch specialization returned by list_specializations has >= 1 active doctor
+    for b in branches:
+        b_specs = await hosp.list_specializations(branch_id=b.id)
+        for sp in b_specs:
+            sp_docs = await hosp.list_doctors(branch_id=b.id, specialization_id=sp.id, active_only=True)
+            assert len(sp_docs) >= 1, f"Branch {b.code} advertised {sp.code} with 0 doctors"
 
     await engine.dispose()
 

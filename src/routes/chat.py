@@ -37,6 +37,7 @@ async def chat_endpoint(request: Request, body: ChatRequest):
             "X-Response-Type": meta["response_type"],
             "X-Intent": meta["intent"],
             "X-Language": meta["language"],
+            "X-Emergency": "true" if meta.get("is_emergency") else "false",
         },
     )
 

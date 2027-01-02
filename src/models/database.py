@@ -1,6 +1,7 @@
 import os
 from typing import Any, AsyncGenerator, Dict
 
+import sqlalchemy as sa
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -66,6 +67,48 @@ def build_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessio
         autocommit=False,
         autoflush=False,
     )
+
+
+async def ensure_booking_columns(engine: AsyncEngine) -> None:
+    """Safely add new nullable columns to existing booking_records and branches tables."""
+    table_columns = {
+        "booking_records": {
+            "patient_name": "VARCHAR(150)",
+            "patient_phone": "VARCHAR(40)",
+            "patient_age": "INTEGER",
+            "patient_location": "VARCHAR(150)",
+            "visit_type": "VARCHAR(32)",
+            "preferred_day": "VARCHAR(40)",
+            "preferred_date": "VARCHAR(20)",
+        },
+        "branches": {
+            "country_en": "VARCHAR(100)",
+            "country_ar": "VARCHAR(100)",
+            "country_aliases_json": "JSON",
+            "latitude": "FLOAT",
+            "longitude": "FLOAT",
+        },
+    }
+    async with engine.begin() as conn:
+        dialect = engine.dialect.name.lower()
+        for table_name, needed in table_columns.items():
+            if "sqlite" in dialect:
+                res = await conn.execute(sa.text(f"PRAGMA table_info({table_name})"))
+                existing = {str(row[1]).lower() for row in res.fetchall()}
+            else:
+                res = await conn.execute(
+                    sa.text(
+                        "SELECT column_name FROM information_schema.columns "
+                        f"WHERE table_name = '{table_name}'"
+                    )
+                )
+                existing = {str(row[0]).lower() for row in res.fetchall()}
+
+            for col_name, col_type in needed.items():
+                if col_name not in existing:
+                    await conn.execute(
+                        sa.text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}")
+                    )
 
 
 async def get_db_session(

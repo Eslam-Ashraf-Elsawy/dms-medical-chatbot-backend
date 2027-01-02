@@ -16,7 +16,11 @@ from controllers.NLPController import NLPController  # noqa: E402
 from controllers.process.ChunkBuilder import ChunkBuilder, KBChunk  # noqa: E402
 from helpers.compute import resolve_compute_profile  # noqa: E402
 from helpers.config import PROJECT_ROOT, get_settings  # noqa: E402
-from models.database import build_async_engine, build_session_factory  # noqa: E402
+from models.database import (  # noqa: E402
+    build_async_engine,
+    build_session_factory,
+    ensure_booking_columns,
+)
 from models.db_schemes import (  # noqa: E402
     Base,
     Branch,
@@ -71,6 +75,13 @@ async def seed_hospital_database(
             spec_by_code[spec.code] = spec
             counts["specializations"] += 1
 
+        # Derive offered specializations per branch strictly from active doctors (Single Source of Truth)
+        active_specs_by_branch: dict[str, list[str]] = {}
+        for d_item in data["doctors"]:
+            active_specs_by_branch.setdefault(d_item["branch"], [])
+            if d_item["specialization"] not in active_specs_by_branch[d_item["branch"]]:
+                active_specs_by_branch[d_item["branch"]].append(d_item["specialization"])
+
         branch_by_code = {}
         for b_item in data["branches"]:
             res = await db.execute(sa.select(Branch).where(Branch.code == b_item["code"]))
@@ -83,17 +94,49 @@ async def seed_hospital_database(
                     name_ar=b_item["name_ar"],
                     city_en=b_item["city_en"],
                     city_ar=b_item["city_ar"],
+                    country_en=b_item.get("country_en"),
+                    country_ar=b_item.get("country_ar"),
                     address_en=b_item["address_en"],
                     address_ar=b_item["address_ar"],
                     phone=b_item.get("phone"),
+                    latitude=b_item.get("latitude"),
+                    longitude=b_item.get("longitude"),
                     aliases_json=b_item.get("aliases", []),
+                    country_aliases_json=b_item.get("country_aliases", []),
                 )
                 db.add(branch)
                 await db.flush()
+            else:
+                branch.name_en = b_item["name_en"]
+                branch.name_ar = b_item["name_ar"]
+                branch.city_en = b_item["city_en"]
+                branch.city_ar = b_item["city_ar"]
+                branch.country_en = b_item.get("country_en")
+                branch.country_ar = b_item.get("country_ar")
+                branch.address_en = b_item["address_en"]
+                branch.address_ar = b_item["address_ar"]
+                branch.phone = b_item.get("phone")
+                branch.latitude = b_item.get("latitude")
+                branch.longitude = b_item.get("longitude")
+                branch.aliases_json = b_item.get("aliases", [])
+                branch.country_aliases_json = b_item.get("country_aliases", [])
             branch_by_code[branch.code] = branch
             counts["branches"] += 1
 
-            for spec_code in b_item.get("specializations", []):
+            real_spec_codes = active_specs_by_branch.get(b_item["code"]) or b_item.get(
+                "specializations", []
+            )
+            valid_spec_ids = {spec_by_code[c].id for c in real_spec_codes if c in spec_by_code}
+            # Prune stale BranchSpecialization rows lacking active doctors
+            await db.execute(
+                sa.delete(BranchSpecialization).where(
+                    BranchSpecialization.branch_id == branch.id,
+                    ~BranchSpecialization.specialization_id.in_(valid_spec_ids)
+                    if valid_spec_ids
+                    else sa.true(),
+                )
+            )
+            for spec_code in real_spec_codes:
                 spec = spec_by_code[spec_code]
                 link_res = await db.execute(
                     sa.select(BranchSpecialization).where(
@@ -164,6 +207,7 @@ async def run_seed_and_index(do_reset_vectors: bool = True) -> None:
     session_factory = build_session_factory(engine)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    await ensure_booking_columns(engine)
 
     counts = await seed_hospital_database(session_factory)
     logger.info("Hospital DB seeded: %s", counts)

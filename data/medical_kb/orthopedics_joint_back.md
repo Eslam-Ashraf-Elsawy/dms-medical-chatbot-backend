@@ -1,15 +1,20 @@
 ---
-specialty: Orthopedics
-keywords: back pain, knee pain, joint swelling, sprain, fracture, ألم الظهر, ألم الركبة, مفصل, التواء, عظام
+specialty: Orthopedics & Spine
+keywords: back pain, sciatica, neck pain, cervical spine, straightening, shoulder blade pain, scapular pain, knee pain, joint swelling, sprain, fracture, ألم الظهر, عرق النسا, ألم الرقبة, الفقرات العنقية, استقامة الفقرات, لوح الكتف, ألم الركبة, التواء الركبة, تورم المفصل, عظام, تنميل الذراع
 ---
-# Orthopedics & Musculoskeletal Guidelines | إرشادات آلام العظام والمفاصل والظهر
+# Orthopedics, Spine & Musculoskeletal Guidelines | إرشادات أمراض العظام والمفاصل والعمود الفقري
 
-## Joint Strain, Back Pain & Muscle Soreness | إجهاد المفاصل وآلام الظهر والعضلات
-For mild mechanical lower back pain, muscle strain, or minor joint sprains without deformity, apply cold compresses during the first 24–48 hours for acute swelling, rest the affected joint, avoid heavy lifting or sudden twisting, and consider gentle ergonomic posture support. Book an appointment with our Orthopedics clinic for physical examination and imaging if pain limits daily movement or persists beyond several days.
+## Neck Pain, Cervical Straightening & Interscapular Strain | آلام الرقبة واستقامة الفقرات العنقية والألم بين لوحي الكتف
+Loss of normal cervical lordosis (cervical spine straightening), neck muscle spasm, pain radiating between the shoulder blades, and tingling or numbness down the shoulder or arm commonly indicate cervical muscle strain, facet joint irritation, or cervical nerve root compression (radiculopathy), which can also trigger cervicogenic dizziness and difficulty concentrating. Initial supportive care includes maintaining neutral head-and-neck posture, avoiding prolonged downward looking at screens, resting the neck on an ergonomic cervical pillow, applying gentle warm compresses for chronic muscle tightness while avoiding forceful neck cracking or sudden twisting, and avoiding heavy lifting. Book an appointment with our Orthopedics clinic (and Neurology if nerve numbness or persistent dizziness is present) for physical examination and cervical X-ray or MRI imaging.
 
-لآلام أسفل الظهر البسيطة أو إجهاد العضلات والتواء المفاصل الخفيف بدون تشوه، يُنصح بوضع كمادات باردة خلال أول 24 إلى 48 ساعة لتقليل التورم، وإراحة المفصل المصاب، وتجنب حمل أوزان ثقيلة أو الحركات المفاجئة. يُوصى بحجز موعد في عيادة العظام والمفاصل للفحص وعمل الأشعة اللازمة إذا استمر الألم أو أعاق الحركة.
+استقامة الفقرات العنقية، وشد عضلات الرقبة، والألم الممتد ما بين لوحي الكتف، أو تنميل الكتف والذراع قد يشير إلى إجهاد عضلي عنقي مزمن أو ضغط على جذور الأعصاب العنقية، وقد يصاحبه أحياناً دوخة عنقية أو صعوبة في التركيز. تشمل الإرشادات الأولية الحفاظ على استقامة الرأس والرقبة وتجنب الانحناء الطويل أمام الشاشات أو الهاتف، واستخدام وسادة طبية مريحة، وعمل كمادات دافئة لطيفة لتيبس العضلات المزمن مع تجنب طقطقة الرقبة بعنف أو حمل أوزان ثقيلة. يُنصح بحجز موعد في عيادة العظام والمفاصل (مع عيادة المخ والأعصاب عند وجود تنميل أو دوخة مستمرة) لإجراء الفحص السريري والأشعة اللازمة على الفقرات العنقية.
 
-## Orthopedic Red Flags | علامات الخطر في العظام والمفاصل
-Seek emergency orthopedic care if there is visible limb deformity after trauma, inability to bear weight or move a joint, severe back pain accompanied by leg weakness/numbness, or loss of bowel or bladder control.
+## Knee Sprain, Joint Swelling & Lower Back Sciatica | إصابات الركبة والتورم وألم أسفل الظهر وعرق النسا
+For acute knee twisting, joint swelling, or mild mechanical lower back pain, follow initial rest, elevation of the swollen limb, avoiding weight-bearing or sudden twisting, applying cold compresses wrapped in a cloth for 15 minutes during the first 24 to 48 hours to limit swelling, and using supportive posture when sitting. If knee pain prevents bearing weight, the joint locks, or lower back pain radiates down one leg with numbness, book an Orthopedics evaluation for physical testing and imaging.
 
-توجه للطوارئ فوراً إذا حدث تشوه ظاهر في الطرف بعد إصابة، أو عدم قدرة تامة على التحميل أو تحريك المفصل، أو ألم شديد بالظهر مصحوب بتنميل أو ضعف في الساقين أو فقدان التحكم في البول أو البراز.
+في حالات التواء الركبة المفاجئ أو تورم المفصل أو آلام أسفل الظهر الميكانيكية، يُنصح بالراحة الفورية ورفع الطرف المتورم وتجنب التحميل على المفصل المصاب، مع وضع كمادات باردة ملفوفة بقماش لمدة 15 دقيقة خلال أول 24 إلى 48 ساعة لتقليل التورم وتجنب الحركات المفاجئة أو رفع الأثقال. إذا استمر عدم القدرة على المشي أو امتد ألم أسفل الظهر إلى الساق مع تنميل، يُوصى بحجز موعد في عيادة العظام والمفاصل للفحص وعمل الأشعة اللازمة.
+
+## Orthopedic & Overlapping Cardiac Red Flags | علامات الخطر في العظام وتداخلها مع الأعراض القلبية
+CRITICAL DIFFERENTIAL SAFETY: If left shoulder or arm pain or numbness and interscapular pain occur together with shortness of breath, rapid heartbeat (palpitations), chest tightness, or dizziness, do not assume it is purely from the cervical spine; cardiac ischemia must be ruled out urgently first in an Emergency Department (call 123 in Egypt / 997 in Saudi Arabia). Also seek emergency orthopedic care for visible limb deformity after trauma, complete inability to move a limb, progressive weakness, or loss of bowel or bladder control.
+
+تحذير سلامة حاسم: إذا ترافق ألم أو تنميل الكتف أو الذراع الأيسر أو الألم بين لوحي الكتف مع ضيق في التنفس، أو سرعة ضربات القلب، أو دوخة شديدة، يجب عدم الاكتفاء بافتراض أن السبب من الفقرات فقط؛ بل يجب استبعاد أي سبب قلبي طارئ أولاً بالتوجه لأقرب طوارئ أو الاتصال بالإسعاف (123 في مصر / 997 في السعودية) لعمل تخطيط قلب، ثم استكمال التقييم في عيادات القلب والعظام والمخ والأعصاب. كما يُرجى التوجه للطوارئ عند وجود كسر أو تشوه ظاهر بعد إصابة أو ضعف متزايد في الأطراف أو فقدان التحكم في البول أو البراز.

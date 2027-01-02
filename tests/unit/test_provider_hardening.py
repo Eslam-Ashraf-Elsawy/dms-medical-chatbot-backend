@@ -303,7 +303,7 @@ def test_isolated_per_provider_switching_and_local_fallback(caplog):
             resolve_compute_profile(s_strict)
 
 
-def test_intent_router_recovers_unknown_entities_when_llm_returns_null():
+def test_intent_router_zero_regex_primary_and_offline_fallback_guards():
     from types import SimpleNamespace
 
     from controllers.IntentRouter import IntentRouter
@@ -324,7 +324,9 @@ def test_intent_router_recovers_unknown_entities_when_llm_returns_null():
             )
         ],
         specializations=[
-            SimpleNamespace(id=1, code="cardiology", name_en="Cardiology", name_ar="القلب", aliases_json=[])
+            SimpleNamespace(
+                id=1, code="cardiology", name_en="Cardiology", name_ar="القلب", aliases_json=[]
+            )
         ],
         doctors=[],
     )
@@ -335,22 +337,58 @@ def test_intent_router_recovers_unknown_entities_when_llm_returns_null():
 
     router = IntentRouter(generation_client=mock_gen)
 
-    # 1) LLM omits unknown branch ("Dubai") -> syntactic recovery preserves "Dubai"
-    mock_gen.generate_text.return_value = '{"intent":"list_specializations","branch":null}'
+    # 1) Primary LLM path (Zero-Regex NLU): OOV phrases extracted by LLM pass through cleanly
+    mock_gen.generate_text.return_value = '{"intent":"list_specializations","branch":"Dubai"}'
     r1 = router.route("What specializations are available at the Dubai branch?", snapshot)
     assert r1.branch_query == "Dubai"
 
-    # 2) LLM omits unknown doctor ("Dr. Strange") -> syntactic recovery preserves "Dr. Strange"
-    mock_gen.generate_text.return_value = '{"intent":"book_appointment","branch":"cairo","doctor_name":null}'
+    mock_gen.generate_text.return_value = (
+        '{"intent":"book_appointment","branch":"cairo","doctor_name":"Dr. Strange"}'
+    )
     r2 = router.route("I want to book an appointment with Dr. Strange in Cairo", snapshot)
     assert r2.doctor_query == "Dr. Strange"
     assert r2.branch_query == "cairo"
 
-    # 3) LLM omits unknown Arabic specialty ("طب الأسنان") -> syntactic recovery preserves it
-    mock_gen.generate_text.return_value = '{"intent":"list_doctors","branch":"cairo","specialty":null}'
+    mock_gen.generate_text.return_value = (
+        '{"intent":"list_doctors","branch":"cairo","specialty":"طب الأسنان"}'
+    )
     r3 = router.route("عندكم دكاترة طب الأسنان في القاهرة؟", snapshot)
     assert r3.specialty_query == "طب الأسنان"
     assert r3.branch_query == "cairo"
+
+    # 2) Zero-Regex online LLM prevents colloquial demonstratives ("الدكتور هذا منيح") regex hijack
+    mock_gen.generate_text.return_value = (
+        '{"intent":"book_appointment","doctor_name":null,"branch":null}'
+    )
+    r_colloq = router.route(
+        "طالما انت شايف ان الدكتور هذا منيح مافيش مشكلة احجزلي معاه", snapshot
+    )
+    assert r_colloq.doctor_query is None
+
+    # 3) Offline fallback (generation_client=None) recovers OOV without hijacking demonstratives
+    offline_router = IntentRouter(generation_client=None)
+    assert (
+        offline_router.route(
+            "What specializations are available at the Dubai branch?", snapshot
+        ).branch_query
+        == "Dubai"
+    )
+    assert (
+        offline_router.route(
+            "I want to book an appointment with Dr. Strange in Cairo", snapshot
+        ).doctor_query
+        == "Dr. Strange"
+    )
+    assert (
+        offline_router.route("عندكم دكاترة طب الأسنان في القاهرة؟", snapshot).specialty_query
+        == "طب الأسنان"
+    )
+    assert (
+        offline_router.route(
+            "طالما انت شايف ان الدكتور هذا منيح مافيش مشكلة احجزلي معاه", snapshot
+        ).doctor_query
+        is None
+    )
 
 
 def test_nlp_controller_handles_llm_exception_gracefully_without_http_500(tmp_path):
@@ -733,9 +771,9 @@ def test_router_sanitizes_string_null_and_overrides_hallucinated_doctor():
     mock_gen = MagicMock()
     mock_gen.enums.SYSTEM.value = "system"
     mock_gen.construct_prompt.side_effect = lambda prompt, role: {"role": role, "content": prompt}
-    # Simulate an LLM confusing the doctor name from earlier context despite explicit user mention
+    # Stale carried-over specialty/branch leaked by LLM alongside an explicit doctor switch are stripped
     mock_gen.generate_text.return_value = (
-        '{"intent": "book_appointment", "doctor_name": "د. أحمد المصري", "specialty": "null", "branch": "null"}'
+        '{"intent": "book_appointment", "doctor_name": "د. عمر فاروق", "specialty": "Cardiology", "branch": "Cairo"}'
     )
 
     router = IntentRouter(generation_client=mock_gen)
@@ -744,8 +782,36 @@ def test_router_sanitizes_string_null_and_overrides_hallucinated_doctor():
     assert res.specialty_query is None
     assert res.branch_query is None
 
-    # Simulate LLM coercing unlisted specialty ("طب الأسنان") into an unrelated DB specialty ("dermatology")
-    derm = SimpleNamespace(id=4, code="dermatology", name_en="Dermatology", name_ar="الأمراض الجلدية", aliases_json=[])
+    # Zero-Keyword-Override: negating Alexandria ("اللي هيوديني إسكندرية؟") must NOT hijack LLM branch=null
+    alex = SimpleNamespace(
+        id=2,
+        code="alexandria",
+        name_en="Alexandria",
+        name_ar="الإسكندرية",
+        city_en="Alexandria",
+        city_ar="الإسكندرية",
+        aliases_json=["إسكندرية", "اسكندرية"],
+    )
+    snap_with_alex = DirectorySnapshot(
+        hospital=snap.hospital,
+        branches=[cairo, alex],
+        specializations=[cardio, internal],
+        doctors=[ahmed, omar],
+    )
+    mock_gen.generate_text.return_value = (
+        '{"intent": "book_appointment", "doctor_name": "Dr. Omar Farouk", "specialty": null, "branch": null}'
+    )
+    res_neg = router.route(
+        "لا خليني في الاقرب بقى، خليني مع دكتور عمر فاروق. لأن أنا في المرج اللي هيوديني إسكندرية؟",
+        snap_with_alex,
+    )
+    assert res_neg.doctor_query == "Dr. Omar Farouk"
+    assert res_neg.branch_query is None
+
+    # Zero-Regex primary NLU preserves LLM-extracted OOV specialty ("طب الأسنان") cleanly
+    derm = SimpleNamespace(
+        id=4, code="dermatology", name_en="Dermatology", name_ar="الأمراض الجلدية", aliases_json=[]
+    )
     snap_with_derm = DirectorySnapshot(
         hospital=snap.hospital,
         branches=[cairo],
@@ -753,11 +819,20 @@ def test_router_sanitizes_string_null_and_overrides_hallucinated_doctor():
         doctors=[ahmed, omar],
     )
     mock_gen.generate_text.return_value = (
-        '{"intent": "list_doctors", "specialty": "dermatology", "branch": "cairo"}'
+        '{"intent": "list_doctors", "specialty": "طب الأسنان", "branch": "cairo"}'
     )
     res_dental = router.route("عندكم دكاترة طب الأسنان في القاهرة؟", snap_with_derm)
     assert res_dental.specialty_query == "طب الأسنان"
     assert res_dental.branch_query == "cairo"
+
+    # Coreference resolution: LLM resolves "احجزلي معاه" to Arabic DB name -> canonicalized to name_en
+    mock_gen.generate_text.return_value = (
+        '{"intent": "book_appointment", "doctor_name": "د. أحمد المصري", "specialty": null, "branch": null}'
+    )
+    res_coref = router.route(
+        "طالما انت شايف ان الدكتور هذا منيح مافيش مشكلة احجزلي معاه", snap_with_derm
+    )
+    assert res_coref.doctor_query == "Dr. Ahmed El-Masry"
 
     # Two-phase grounding: LLM extracts OOV city ("طنطا") -> list_branches rejects it cleanly instead of listing all branches
     mock_gen.generate_text.return_value = (
