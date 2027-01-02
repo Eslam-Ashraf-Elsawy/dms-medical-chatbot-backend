@@ -1,6 +1,9 @@
 # DMS AI-Powered Medical Chatbot — Backend (`NileCare Medical Group`)
 
-Enterprise bilingual (**Arabic & English**, including Egyptian & Gulf dialects) conversational AI backend for a multi-branch hospital group. Built with **FastAPI**, **SQLAlchemy Async (SQLite / PostgreSQL)**, **Qdrant Vector RAG**, **Provider-Agnostic Local/Cloud LLMs & Embeddings**, **Multi-Backend Voice STT**, and a **Deterministic Booking Validation State Machine**.
+> **Live Demo (Vercel):** [https://dms-medical-chatbot-frontend.vercel.app](https://dms-medical-chatbot-frontend.vercel.app)  
+> **Frontend Repository:** [dms-medical-chatbot-frontend](https://github.com/Eslam-Ashraf-Elsawy/dms-medical-chatbot-frontend)
+
+Bilingual (**Arabic & English**, including Egyptian & Gulf dialects) conversational AI backend for a multi-branch hospital group. Built with **FastAPI**, **SQLAlchemy Async (SQLite / PostgreSQL)**, **Qdrant Vector RAG**, **Provider-Agnostic Local/Cloud LLMs & Embeddings**, **Multi-Backend Voice STT**, **PIN-Protected Multi-Tenant Workspaces**, and a **Deterministic Booking Validation State Machine**.
 
 > **Privacy & Deployment Posture:** Designed **Local-First (On-Premise)** for healthcare environments with strict data residency — runs out-of-the-box on **CPU-only servers** (Ollama + FastEmbed + `faster-whisper int8` + embedded Qdrant + SQLite WAL) and scales seamlessly to **GPU (`cuda`)**, **PostgreSQL**, **Qdrant Server**, or **Cloud Providers** (`Cohere`, `Gemini`, `OpenAI`, `OpenRouter`, `Azure`, `Deepgram`, `Groq`) via `.env` with zero code changes.
 
@@ -38,15 +41,18 @@ flowchart TD
    - *(Note: Sample 1 in the task PDF illustrates an English question with an Arabic sample reply; we strictly follow Functional Requirement #2 by matching the user's language on every turn.)*
 3. **Global Geospatial Proximity (Haversine):**
    - When a patient mentions any neighborhood or unlisted city (e.g., *El-Marg*, *Toukh*, *Ramses*, *Al-Baha*), the orchestrator extracts WGS84 coordinates (`user_lat`, `user_lon`, `user_country`) across **any** intent.
-   - `DirectoryMatcher.rank_branches_by_proximity()` calculates exact Haversine distance (`km`) against branch coordinates in SQL, scoping medical recommendations to metro-nearby branches (`<= 80 km` first) and avoiding irrelevant faraway branches.
+   - `DirectoryMatcher.rank_branches_by_proximity()` calculates exact Haversine distance (`km`) against branch coordinates in SQL, highlights the single closest branch (`nearest_branch`) with same-country scoping, and explicitly tells users in uncovered countries (e.g., UAE) before offering the nearest international branch.
 4. **Deterministic Booking Validation Gate (FSM Pattern):**
    - No appointment is ever verified (`status: "verified"`) until **all** mandatory hospital intake gates pass deterministically in both `POST /api/v1/chat` (`HospitalActionController`) and `PATCH /api/v1/hospital/bookings/{ref}` (`HospitalModel`):
      - Verified `doctor`, `branch`, and `specialty` exist and match in SQL (single-source-of-truth `BranchSpecialization` pruned strictly from active doctors).
      - `preferred_day` / `preferred_date` is **not in the past** and falls strictly within `doctor.available_days`.
-     - `patient_name` (valid non-numeric name), `patient_phone` (strict Egypt `010/011/012/015` 11-digit / `+20` or Saudi `05` 10-digit / `+9665` validation), and `visit_type` (`first_visit` / `follow_up` / `consultation`).
+     - `patient_name` (valid 2-word non-numeric full name), `patient_phone` (Arabic-Indic digit normalization + strict Egypt `010/011/012/015` 11-digit / `+20` or Saudi `05[013456789]` 10-digit / `+9665` validation), `patient_age` (1–120, plus **Pediatrics age gate `<= 18`**), and `visit_type` (`first_visit` / `follow_up` / `consultation`).
+     - **Idempotent Duplicate Booking Guard:** Submitting the exact same doctor + date + patient phone twice returns the existing verified booking (`duplicate_prevented: true`) instead of creating a duplicate row.
      - Any missing or invalid field returns `status: "needs_clarification"` with `missing_fields`, `validation_errors`, and pre-filled `resolved_slots` (including `doctor_id`, `specialty_id`, `branch_id`, `hospital`, `hospital_id`). *(Note: `BOOKING_REQUIRE_PATIENT_DETAILS=true` by default for hospital intake safety; set to `false` in `.env` if running 1-shot headless booking tests without patient details.)*
    - Modifications and cancellations enforce a **48-hour (`>= 2 days`) policy**, and cancelled bookings are cleanly separated into an archived state (`active_bookings_count` vs. `cancelled_bookings_count`).
-5. **Dual Compute Auto-Resolution (`COMPUTE_MODE=auto|cpu|gpu`):**
+5. **Zero-Leakage Multi-Tenant Workspaces (`PIN`-Protected):**
+   - Every user/reviewer gets an isolated workspace (`X-Tenant-ID`) backed by a 2-word unique username and a salted PBKDF2-HMAC-SHA256 PIN (`/api/v1/workspace/*`). Both chat sessions (`ChatSession.tenant_id`) and bookings (`BookingRecord.tenant_id`) are strictly tenant-scoped so concurrent users can never view or modify each other's data.
+6. **Dual Compute Auto-Resolution (`COMPUTE_MODE=auto|cpu|gpu`):**
    - `src/helpers/compute.py` probes CUDA availability at startup and automatically selects safe models/precisions (`int8` on CPU vs. `float16` on GPU), falling back gracefully on runtime OOM/CUDA errors without HTTP 500s.
 
 ---
@@ -169,7 +175,8 @@ docker compose --profile local-llm --profile qdrant-server --profile postgres up
 | `GET` | `/api/v1/hospital/bookings` | List bookings (filterable by `?session_id=`) |
 | `PATCH` | `/api/v1/hospital/bookings/{ref}` | Reschedule/update booking (enforces 48h rule, doctor schedule & mobile format) |
 | `POST` | `/api/v1/hospital/bookings/{ref}/cancel` | Cancel booking (enforces 48h policy; preserves audit record) |
-| `GET` / `DELETE` | `/api/v1/sessions` & `/api/v1/sessions/{id}` | Persistent multi-turn session history & sliding-window summary |
+| `GET` / `PATCH` / `DELETE` | `/api/v1/sessions` & `/api/v1/sessions/{id}` | Persistent multi-turn session history, custom titles & sliding-window summary |
+| `POST` / `GET` / `PATCH` | `/api/v1/workspace/{register,login,me,profile,change-pin}` | PIN-protected multi-tenant workspace accounts (PBKDF2-HMAC-SHA256) |
 
 ---
 
