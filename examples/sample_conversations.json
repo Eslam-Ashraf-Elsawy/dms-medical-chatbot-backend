@@ -1,0 +1,205 @@
+{
+  "hospital_group": "NileCare Medical Group (مجموعة نايل كير الطبية)",
+  "examples": [
+    {
+      "id": "01_multiturn_medical_to_verified_booking_ar",
+      "description": "Multi-turn Arabic medical triage with neighborhood geocoding (Ramses -> Cairo), clarify-before-execute follow-up, deterministic Booking Validation Gate, and verified appointment booking.",
+      "session_id": "demo_sess_pediatrics_ar",
+      "turns": [
+        {
+          "endpoint": "POST /api/v1/chat",
+          "request": {
+            "session_id": "demo_sess_pediatrics_ar",
+            "message": "السلام عليكم، أخويا الصغير عنده 6 سنين وعنده إسهال وبيرجع من إمبارح، إحنا حالياً عند رمسيس، أعمل إيه وأروح فين؟"
+          },
+          "headers": {
+            "X-Response-Type": "text",
+            "X-Intent": "medical_question",
+            "X-Language": "ar"
+          },
+          "response": {
+            "answer": "وعليكم السلام، أتفهم قلقك على أخيك الصغير. الإسهال والقيء المتكرر عند الأطفال يستدعيان مراقبة علامات الجفاف عن كثب، وتقديم محلول الجفاف الفموي وسوائل بكميات صغيرة ومتكررة، مع التوجه للطوارئ فوراً عند وجود جفاف شديد أو خمول. التخصص الأنسب هو طب الأطفال، وأقرب فرع لرمسيس هو فرع القاهرة مع د. ياسمين عادل. هل ترغب في حجز موعد؟"
+          }
+        },
+        {
+          "endpoint": "POST /api/v1/chat",
+          "request": {
+            "session_id": "demo_sess_pediatrics_ar",
+            "message": "الدكاترة دي بعيدة، خلاص احجزلي مع د. ياسمين عادل"
+          },
+          "headers": {
+            "X-Response-Type": "action",
+            "X-Intent": "book_appointment",
+            "X-Language": "ar"
+          },
+          "response": {
+            "action": "book_appointment",
+            "status": "needs_clarification",
+            "missing_fields": ["preferred_day", "patient_name", "patient_phone", "visit_type"],
+            "resolved_slots": {
+              "doctor_name": "د. ياسمين عادل",
+              "doctor_id": 8,
+              "specialty": "طب الأطفال",
+              "specialty_id": 6,
+              "branch": "القاهرة",
+              "branch_id": 1,
+              "hospital": "مجموعة نايل كير الطبية - فرع القاهرة",
+              "hospital_id": 1,
+              "available_days": ["Sunday", "Monday", "Wednesday"],
+              "patient_location": "رمسيس، القاهرة"
+            },
+            "candidates": {
+              "branches": [],
+              "specializations": [],
+              "doctors": []
+            }
+          }
+        },
+        {
+          "endpoint": "POST /api/v1/chat",
+          "request": {
+            "session_id": "demo_sess_pediatrics_ar",
+            "message": "احجز لي موعد مع د. ياسمين عادل في فرع القاهرة يوم الأحد 2027-01-10، الاسم: محمود كمال، الهاتف: 01060201151، السن: 6، المنطقة: رمسيس، القاهرة، كشف جديد"
+          },
+          "headers": {
+            "X-Response-Type": "action",
+            "X-Intent": "book_appointment",
+            "X-Language": "ar"
+          },
+          "response": {
+            "action": "book_appointment",
+            "status": "verified",
+            "booking_reference": "NILE-270102-0137",
+            "doctor_name": "د. ياسمين عادل",
+            "doctor_id": 8,
+            "specialty": "طب الأطفال",
+            "specialty_id": 6,
+            "branch": "القاهرة",
+            "branch_id": 1,
+            "hospital": "مجموعة نايل كير الطبية - فرع القاهرة",
+            "hospital_id": 1,
+            "patient_name": "محمود كمال",
+            "patient_phone": "01060201151",
+            "patient_age": 6,
+            "patient_location": "رمسيس، القاهرة",
+            "visit_type": "first_visit",
+            "preferred_day": "Sunday",
+            "preferred_date": "2027-01-10",
+            "branch_address": "42 شارع عباس العقاد، مدينة نصر، القاهرة",
+            "branch_phone": "+20 10 2483 9104"
+          }
+        }
+      ]
+    },
+    {
+      "id": "02_hospital_directory_lookups_en",
+      "description": "Structured directory lookups for doctors at Riyadh and specializations at Alexandria.",
+      "session_id": "demo_sess_lookup_en",
+      "turns": [
+        {
+          "endpoint": "POST /api/v1/chat",
+          "request": {
+            "session_id": "demo_sess_lookup_en",
+            "message": "Who are the cardiologists at the Riyadh branch?"
+          },
+          "headers": {
+            "X-Response-Type": "action",
+            "X-Intent": "list_doctors",
+            "X-Language": "en"
+          },
+          "response": {
+            "action": "list_doctors",
+            "specialty": "Cardiology",
+            "specialty_id": 1,
+            "branch": "Riyadh",
+            "branch_id": 4,
+            "doctors": [
+              {
+                "doctor_id": 22,
+                "code": "doc_khalid_almansouri",
+                "name": "Dr. Khalid Al-Mansouri",
+                "specialty": "Cardiology",
+                "branch": "Riyadh",
+                "available_days": ["Sunday", "Tuesday", "Thursday"]
+              },
+              {
+                "doctor_id": 23,
+                "code": "doc_layla_nasser",
+                "name": "Dr. Layla Nasser",
+                "specialty": "Cardiology",
+                "branch": "Riyadh",
+                "available_days": ["Saturday", "Monday", "Wednesday"]
+              }
+            ]
+          }
+        },
+        {
+          "endpoint": "POST /api/v1/chat",
+          "request": {
+            "session_id": "demo_sess_lookup_en",
+            "message": "What specializations are available at the Alexandria branch?"
+          },
+          "headers": {
+            "X-Response-Type": "action",
+            "X-Intent": "list_specializations",
+            "X-Language": "en"
+          },
+          "response": {
+            "action": "list_specializations",
+            "branch": "Alexandria",
+            "branch_id": 2,
+            "hospital": "NileCare Medical Group",
+            "specializations": [
+              "Cardiology",
+              "Neurology",
+              "Orthopedics",
+              "Dermatology",
+              "Internal Medicine",
+              "Pediatrics"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "03_voice_transcription_and_chat_ar",
+      "description": "Arabic spoken emergency symptom uploaded to /api/v1/voice/transcribe and processed end-to-end via /api/v1/chat/voice.",
+      "session_id": "demo_voice_ar",
+      "turns": [
+        {
+          "endpoint": "POST /api/v1/voice/transcribe",
+          "request": "multipart/form-data: file=@chest_pain_ar.mp3",
+          "response": {
+            "text_transcribed": "عندي ألم في الصدر من الصبح وبحس بضيق في التنفس كده",
+            "language": "ar",
+            "language_probability": 0.99,
+            "duration_seconds": 5.4,
+            "model": "nova-3",
+            "device": "cloud",
+            "compute_type": "api"
+          }
+        },
+        {
+          "endpoint": "POST /api/v1/chat/voice",
+          "request": "multipart/form-data: file=@chest_pain_ar.mp3, session_id=demo_voice_ar",
+          "headers": {
+            "X-Session-ID": "demo_voice_ar",
+            "X-Response-Type": "text",
+            "X-Intent": "medical_question",
+            "X-Language": "ar",
+            "X-Emergency": "true"
+          },
+          "response": {
+            "text_transcribed": "عندي ألم في الصدر من الصبح وبحس بضيق في التنفس كده",
+            "detected_language": "ar",
+            "language_probability": 0.99,
+            "duration_seconds": 5.4,
+            "chat_response": {
+              "answer": "تنبيه طوارئ عاجل: الأعراض التي ذكرتها قد تشير إلى حالة طارئة تستدعي تدخلاً فورياً. يرجى التوجه لأقرب قسم طوارئ أو الاتصال بالإسعاف (123 في مصر / 997 في السعودية) دون تأخير، ثم يسعدنا مساعدتك في حجز موعد متابعة مع طبيب القلب أو الصدر."
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -34,7 +34,9 @@ class SessionModel:
         session_id: str,
         tenant_id: str = "default",
         channel_type: str = "web",
+        title: Optional[str] = None,
     ) -> ChatSession:
+        clean_title = (title or "").strip()[:120] or None
         async with self.session_factory() as db:
             res = await db.execute(
                 sa.select(ChatSession).where(
@@ -49,9 +51,14 @@ class SessionModel:
                     session_id=session_id,
                     tenant_id=tenant_id,
                     channel_type=channel_type,
+                    title=clean_title,
                     slots_json={},
                 )
                 db.add(session)
+                await db.commit()
+                await db.refresh(session)
+            elif clean_title and not session.title:
+                session.title = clean_title
                 await db.commit()
                 await db.refresh(session)
             return session
@@ -87,9 +94,11 @@ class SessionModel:
         slots_json: Dict[str, Any],
         intent: Optional[str] = None,
         response_type: Optional[str] = None,
+        user_metadata: Optional[Dict[str, Any]] = None,
         assistant_metadata: Optional[Dict[str, Any]] = None,
     ) -> ChatSession:
         async with self.session_factory() as db:
+            auto_title = " ".join((user_content or "").strip().split())[:64] or None
             res = await db.execute(
                 sa.update(ChatSession)
                 .where(
@@ -98,6 +107,7 @@ class SessionModel:
                 )
                 .values(
                     active_language=active_language,
+                    title=sa.func.coalesce(ChatSession.title, auto_title),
                     slots_json=slots_json,
                     messages_count=ChatSession.messages_count + 2,
                     total_messages_count=ChatSession.total_messages_count + 2,
@@ -117,6 +127,7 @@ class SessionModel:
                         role="user",
                         content=user_content,
                         intent=intent,
+                        metadata_json=user_metadata or {},
                     ),
                     ChatMessage(
                         session_pk=session_pk,
@@ -184,6 +195,32 @@ class SessionModel:
                 .order_by(ChatSession.updated_at.desc(), ChatSession.id.desc())
             )
             return list(res.scalars().all())
+
+    async def rename_session(
+        self,
+        session_id: str,
+        new_title: str,
+        tenant_id: str = "default",
+        channel_type: str = "web",
+    ) -> Optional[ChatSession]:
+        cleaned = " ".join((new_title or "").strip().split())[:120]
+        if not cleaned:
+            return None
+        async with self.session_factory() as db:
+            res = await db.execute(
+                sa.select(ChatSession).where(
+                    ChatSession.session_id == session_id,
+                    ChatSession.tenant_id == tenant_id,
+                    ChatSession.channel_type == channel_type,
+                )
+            )
+            session = res.scalar_one_or_none()
+            if session is None:
+                return None
+            session.title = cleaned
+            await db.commit()
+            await db.refresh(session)
+            return session
 
     async def delete_session(
         self,

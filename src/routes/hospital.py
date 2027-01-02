@@ -206,10 +206,13 @@ async def list_doctors_endpoint(
 async def list_bookings_endpoint(
     request: Request,
     session_id: Optional[str] = Query(default=None),
+    tenant_id: str = Query(default="default"),
     limit: int = Query(default=50, ge=1, le=200),
 ):
     hospital_model = request.app.state.hospital_model
-    records = await hospital_model.list_bookings(session_id=session_id, limit=limit)
+    records = await hospital_model.list_bookings(
+        session_id=session_id, tenant_id=tenant_id, limit=limit
+    )
     return {"bookings": [_serialize_booking_record(r) for r in records]}
 
 
@@ -218,6 +221,7 @@ async def update_booking_endpoint(
     request: Request,
     booking_reference: str,
     body: BookingUpdateRequest,
+    tenant_id: str = Query(default="default"),
 ):
     hospital_model = request.app.state.hospital_model
     try:
@@ -227,6 +231,7 @@ async def update_booking_endpoint(
             preferred_date=body.preferred_date,
             patient_phone=body.patient_phone,
             visit_type=body.visit_type,
+            tenant_id=tenant_id,
         )
     except ValueError as exc:
         code = str(exc)
@@ -266,10 +271,16 @@ async def update_booking_endpoint(
 
 
 @hospital_router.post("/bookings/{booking_reference}/cancel")
-async def cancel_booking_endpoint(request: Request, booking_reference: str):
+async def cancel_booking_endpoint(
+    request: Request,
+    booking_reference: str,
+    tenant_id: str = Query(default="default"),
+):
     hospital_model = request.app.state.hospital_model
     try:
-        cancelled = await hospital_model.cancel_booking(booking_reference=booking_reference)
+        cancelled = await hospital_model.cancel_booking(
+            booking_reference=booking_reference, tenant_id=tenant_id
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

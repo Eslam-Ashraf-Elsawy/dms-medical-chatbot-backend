@@ -8,6 +8,7 @@ from models.db_schemes.hospital import (
     Doctor,
     HospitalGroup,
     Specialization,
+    WorkspaceAccount,
 )
 from models.db_schemes.rag import RetrievedDocument
 
@@ -22,4 +23,5 @@ __all__ = [
     "HospitalGroup",
     "RetrievedDocument",
     "Specialization",
+    "WorkspaceAccount",
 ]

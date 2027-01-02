@@ -8,6 +8,7 @@ from routes.schemes.chat import (
     ChatMessageItem,
     ChatRequest,
     SessionDetailResponse,
+    SessionRenameRequest,
     SessionSummaryItem,
 )
 
@@ -26,6 +27,8 @@ async def chat_endpoint(request: Request, body: ChatRequest):
     payload, meta = await controller.process_message(
         message=body.message,
         session_id=body.session_id,
+        session_title=body.session_title,
+        is_guide_demo=body.is_guide_demo,
         tenant_id=body.tenant_id,
         channel_type=body.channel_type,
     )
@@ -53,6 +56,7 @@ async def list_sessions_endpoint(
     return [
         SessionSummaryItem(
             session_id=s.session_id,
+            title=s.title,
             active_language=s.active_language,
             messages_count=s.messages_count,
             total_messages_count=s.total_messages_count,
@@ -84,6 +88,7 @@ async def get_session_endpoint(
     messages = await session_model.get_all_messages(session.id)
     return SessionDetailResponse(
         session_id=session.session_id,
+        title=session.title,
         active_language=session.active_language,
         messages_count=session.messages_count,
         total_messages_count=session.total_messages_count,
@@ -102,6 +107,38 @@ async def get_session_endpoint(
             )
             for m in messages
         ],
+    )
+
+
+@chat_router.patch("/sessions/{session_id}", response_model=SessionSummaryItem)
+async def rename_session_endpoint(
+    request: Request,
+    session_id: str,
+    body: SessionRenameRequest,
+    tenant_id: str = Query(default="default"),
+    channel_type: str = Query(default="web"),
+):
+    session_model = request.app.state.session_model
+    updated = await session_model.rename_session(
+        session_id=session_id,
+        new_title=body.title,
+        tenant_id=tenant_id,
+        channel_type=channel_type,
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=ResponseSignal.SESSION_NOT_FOUND.value,
+        )
+    return SessionSummaryItem(
+        session_id=updated.session_id,
+        title=updated.title,
+        active_language=updated.active_language,
+        messages_count=updated.messages_count,
+        total_messages_count=updated.total_messages_count,
+        summary=updated.summary,
+        slots=updated.slots_json or {},
+        updated_at=updated.updated_at.isoformat() if updated.updated_at else None,
     )
 
 

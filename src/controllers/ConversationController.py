@@ -75,13 +75,28 @@ class ConversationController(BaseController):
         self,
         message: str,
         session_id: Optional[str] = None,
+        session_title: Optional[str] = None,
+        is_guide_demo: bool = False,
         tenant_id: str = "default",
         channel_type: str = "web",
         model_id: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         cleaned = (message or "").strip()
         active_session_id = (session_id or "").strip() or f"sess_{uuid4().hex[:12]}"
-        lang = detect_query_language(cleaned, fallback_lang=self.app_settings.DEFAULT_LANG)
+
+        # Load/create session first so numeric or symbol-only follow-ups inherit the last turn's language
+        session = await self.session_model.get_or_create_session(
+            session_id=active_session_id,
+            tenant_id=tenant_id,
+            channel_type=channel_type,
+            title=session_title,
+        )
+        last_turn_lang = (
+            session.active_language
+            if session.active_language in ("ar", "en")
+            else self.app_settings.DEFAULT_LANG
+        )
+        lang = detect_query_language(cleaned, fallback_lang=last_turn_lang)
 
         snapshot = await self.action_controller.load_directory_snapshot()
         hospital = snapshot.hospital
@@ -112,12 +127,7 @@ class ConversationController(BaseController):
                     },
                 )
 
-        # Load session + active sliding window messages
-        session = await self.session_model.get_or_create_session(
-            session_id=active_session_id,
-            tenant_id=tenant_id,
-            channel_type=channel_type,
-        )
+        # Load active sliding window messages & existing bookings
         active_messages = await self.session_model.get_active_messages(session.id)
         existing_bookings = await self.action_controller.hospital_model.list_bookings_by_session(
             active_session_id
@@ -138,6 +148,7 @@ class ConversationController(BaseController):
             bookings_count=len(existing_bookings),
             model_id=model_id,
             request_id=get_request_id(),
+            fallback_lang=last_turn_lang,
         )
         lang = routed.language
         hospital_name = (
@@ -156,6 +167,7 @@ class ConversationController(BaseController):
         provider_history = self._build_provider_history(raw_history)
         payload, response_type, updated_slots, extra_meta = await self._dispatch_intent(
             session_id=active_session_id,
+            tenant_id=tenant_id,
             message=cleaned,
             routed=routed,
             snapshot=snapshot,
@@ -173,6 +185,7 @@ class ConversationController(BaseController):
             else json.dumps(payload, ensure_ascii=False)
         )
 
+        user_meta = {"is_guide_demo": True} if is_guide_demo else {}
         # Persist turn with optimistic locking (retry once on transient concurrent conflict)
         try:
             updated_session = await self.session_model.append_turn(
@@ -184,6 +197,7 @@ class ConversationController(BaseController):
                 slots_json=updated_slots,
                 intent=routed.intent.value,
                 response_type=response_type,
+                user_metadata=user_meta,
                 assistant_metadata=extra_meta,
             )
         except SessionConflictError:
@@ -201,6 +215,7 @@ class ConversationController(BaseController):
                 slots_json=updated_slots,
                 intent=routed.intent.value,
                 response_type=response_type,
+                user_metadata=user_meta,
                 assistant_metadata=extra_meta,
             )
 
@@ -233,6 +248,7 @@ class ConversationController(BaseController):
         branches_summary: str,
         specializations_summary: str,
         model_id: Optional[str],
+        tenant_id: str = "default",
     ) -> Tuple[Dict[str, Any], str, Dict[str, Any], Dict[str, Any]]:
         intent = routed.intent
         lang = routed.language
@@ -321,6 +337,7 @@ class ConversationController(BaseController):
                 snapshot=snapshot,
                 slots=slots,
                 lang=lang,
+                tenant_id=tenant_id,
             )
             return payload, "action", new_slots, {"sources": []}
 
@@ -338,6 +355,7 @@ class ConversationController(BaseController):
                 )
             payload, new_slots = await self.action_controller.book_appointment(
                 session_id=session_id,
+                tenant_id=tenant_id,
                 snapshot=snapshot,
                 doctor_query=routed.doctor_query,
                 specialty_query=routed.specialty_query,

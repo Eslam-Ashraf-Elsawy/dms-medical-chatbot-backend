@@ -312,14 +312,17 @@ async def test_switching_doctors_after_completed_booking_does_not_leak_specialty
         assert p_second["specialty"] == "المخ والأعصاب"
 
         # 4) Even if an earlier booking had a pending mismatch, naming a valid doctor directly recovers cleanly
+        #    (running under a separate tenant_id also verifies zero cross-tenant booking leakage in step 5)
         p_mismatch, _ = await conv_ctrl.process_message(
             message="احجز مع دكتور طارق منصور في القلب",
             session_id="sess_ar_recover",
+            tenant_id="tenant_recover",
         )
         assert p_mismatch["status"] == "verification_mismatch"
         p_recover, _ = await conv_ctrl.process_message(
             message="احجز مع دكتور طارق منصور يوم الأربعاء، الاسم: أحمد علي، الهاتف: 01112345678، متابعة",
             session_id="sess_ar_recover",
+            tenant_id="tenant_recover",
         )
         assert p_recover["status"] == "verified"
         assert p_recover["specialty"] == "المخ والأعصاب"
@@ -720,6 +723,10 @@ async def test_multi_suggested_specialties_and_unavailable_branch_guard(tmp_path
         )
         assert p_near_baha["status"] == "nearest_branches_found"
         assert p_near_baha["requested_location"] == "الباحة"
+        assert p_near_baha["nearest_branch"]["code"] == "jeddah"
+        assert "جدة" in p_near_baha["recommendation"]
+        # Same-country scoping: never return Egypt branches for a Saudi user
+        assert all(b["code"] in {"jeddah", "riyadh", "dammam"} for b in p_near_baha["branches"])
         assert p_near_baha["branches"][0]["code"] == "jeddah"
         assert p_near_baha["branches"][0]["distance_km"] < p_near_baha["branches"][1]["distance_km"]
         assert baha_slots["active_country"] == "Saudi Arabia"
@@ -833,6 +840,32 @@ async def test_multi_suggested_specialties_and_unavailable_branch_guard(tmp_path
         assert set(p_day_only["missing_fields"]) == {"patient_name", "patient_phone", "visit_type"}
         assert p_day_only["resolved_slots"]["preferred_day"] == "Saturday"
         assert p_day_only["resolved_slots"]["patient_location"] == "طوخ، القليوبية"
+        assert p_day_only["resolved_slots"]["doctor_id"] is not None
+        assert p_day_only["resolved_slots"]["branch_id"] is not None
+        assert p_day_only["resolved_slots"]["hospital_id"] is not None
+
+        # 13C) Last-Turn Sticky Language Fallback: numeric-only follow-up in an Arabic session stays 'ar'
+        _, m_ar1 = await conv_ctrl.process_message(
+            message="السلام عليكم",
+            session_id="sess_sticky_lang",
+        )
+        assert m_ar1["language"] == "ar"
+        _, m_num_ar = await conv_ctrl.process_message(
+            message="01012345678",
+            session_id="sess_sticky_lang",
+        )
+        assert m_num_ar["language"] == "ar"
+        # Switching to English updates last-turn language, so subsequent numeric turn inherits 'en'
+        _, m_en2 = await conv_ctrl.process_message(
+            message="Hello",
+            session_id="sess_sticky_lang",
+        )
+        assert m_en2["language"] == "en"
+        _, m_num_en = await conv_ctrl.process_message(
+            message="2027-01-10",
+            session_id="sess_sticky_lang",
+        )
+        assert m_num_en["language"] == "en"
 
         p_bad_day_phone, _ = await conv_ctrl.action_controller.book_appointment(
             session_id="sess_gate_checks",
@@ -933,5 +966,263 @@ async def test_multi_suggested_specialties_and_unavailable_branch_guard(tmp_path
             conv_ctrl.nlp_controller.generation_client = orig_n_gen
             conv_ctrl.intent_router.generation_client = orig_r_gen
             conv_ctrl.generation_client = orig_c_gen
+
+        # 15) Pediatrics clinical age gate + Arabic-Indic mobile digits + CST Saudi prefix
+        p_peds_adult, _ = await conv_ctrl.action_controller.book_appointment(
+            session_id="sess_peds_age",
+            snapshot=snap,
+            doctor_query="Dr. Yasmin Adel",
+            specialty_query=None,
+            branch_query=None,
+            patient_note=None,
+            patient_name="محمود كمال",
+            patient_phone="٠١٠١٢٣٤٥٦٧٨",
+            patient_age=70,
+            visit_type="first_visit",
+            preferred_day="Sunday",
+            slots={},
+            lang="ar",
+        )
+        assert p_peds_adult["status"] == "needs_clarification"
+        assert "patient_age" in p_peds_adult["missing_fields"]
+        assert "patient_phone" not in p_peds_adult["missing_fields"]
+        assert p_peds_adult["resolved_slots"]["patient_phone"] == "01012345678"
+        assert any("18" in err for err in p_peds_adult["validation_errors"])
+
+        # Invalid Saudi prefix (052...) rejected while valid CST (055...) + Pediatrics child age (6) passes
+        p_bad_ksa, _ = await conv_ctrl.action_controller.book_appointment(
+            session_id="sess_peds_age",
+            snapshot=snap,
+            doctor_query="Dr. Yasmin Adel",
+            specialty_query=None,
+            branch_query=None,
+            patient_note=None,
+            patient_name="محمود كمال",
+            patient_phone="0521234567",
+            patient_age=6,
+            visit_type="first_visit",
+            preferred_day="Sunday",
+            slots={},
+            lang="ar",
+        )
+        assert p_bad_ksa["status"] == "needs_clarification"
+        assert "patient_phone" in p_bad_ksa["missing_fields"]
+
+        p_peds_child, _ = await conv_ctrl.action_controller.book_appointment(
+            session_id="sess_peds_ok",
+            snapshot=snap,
+            doctor_query="Dr. Yasmin Adel",
+            specialty_query=None,
+            branch_query=None,
+            patient_note=None,
+            patient_name="محمود كمال",
+            patient_phone="٠٥٥١٢٣٤٥٦٧",
+            patient_age=6,
+            visit_type="first_visit",
+            preferred_day="Sunday",
+            slots={},
+            lang="ar",
+        )
+        assert p_peds_child["status"] == "verified"
+        assert p_peds_child["patient_phone"] == "0551234567"
+        assert p_peds_child["patient_age"] == 6
+
+        # 16) Strict multi-tenant isolation on bookings (list, update, cancel)
+        from datetime import date, timedelta
+
+        def _next_day_iso(target_weekday: int, min_days_ahead: int = 3) -> str:
+            d = date.today() + timedelta(days=min_days_ahead)
+            while d.weekday() != target_weekday:
+                d += timedelta(days=1)
+            return d.isoformat()
+
+        hosp_model = conv_ctrl.action_controller.hospital_model
+        await conv_ctrl.session_model.get_or_create_session(
+            "sess_tenant_alpha", tenant_id="usr_alpha", channel_type="web"
+        )
+        await conv_ctrl.session_model.get_or_create_session(
+            "sess_tenant_beta", tenant_id="usr_beta", channel_type="web"
+        )
+        future_sun = _next_day_iso(6, min_days_ahead=3)
+        p_alpha, _ = await conv_ctrl.action_controller.book_appointment(
+            session_id="sess_tenant_alpha",
+            tenant_id="usr_alpha",
+            snapshot=snap,
+            doctor_query="Dr. Ahmed El-Masry",
+            specialty_query=None,
+            branch_query=None,
+            patient_note=None,
+            patient_name="Alpha Patient",
+            patient_phone="01011112222",
+            visit_type="first_visit",
+            preferred_day="Saturday",
+            preferred_date=_next_day_iso(5, min_days_ahead=3),
+            slots={},
+            lang="en",
+        )
+        p_beta, _ = await conv_ctrl.action_controller.book_appointment(
+            session_id="sess_tenant_beta",
+            tenant_id="usr_beta",
+            snapshot=snap,
+            doctor_query="Dr. Yasmin Adel",
+            specialty_query=None,
+            branch_query=None,
+            patient_note=None,
+            patient_name="Beta Child",
+            patient_phone="01122223333",
+            patient_age=7,
+            visit_type="first_visit",
+            preferred_day="Sunday",
+            preferred_date=future_sun,
+            slots={},
+            lang="en",
+        )
+        alpha_ref = p_alpha["booking_reference"]
+        beta_ref = p_beta["booking_reference"]
+
+        alpha_list = await hosp_model.list_bookings(tenant_id="usr_alpha")
+        beta_list = await hosp_model.list_bookings(tenant_id="usr_beta")
+        assert [b.booking_reference for b in alpha_list] == [alpha_ref]
+        assert [b.booking_reference for b in beta_list] == [beta_ref]
+
+        # Deleting a chat session must NOT erase the tenant's booking, and in-chat list_bookings stays isolated
+        assert await conv_ctrl.session_model.delete_session("sess_tenant_alpha", tenant_id="usr_alpha")
+        in_chat_alpha, _ = await conv_ctrl.action_controller.list_bookings(
+            session_id="sess_fresh_alpha",
+            snapshot=snap,
+            slots={},
+            lang="en",
+            tenant_id="usr_alpha",
+        )
+        assert [b["booking_reference"] for b in in_chat_alpha["bookings"]] == [alpha_ref]
+
+        # Session rename is strictly tenant-scoped
+        renamed_beta = await conv_ctrl.session_model.rename_session(
+            "sess_tenant_beta", "Pediatrics Checkup", tenant_id="usr_beta"
+        )
+        assert renamed_beta is not None and renamed_beta.title == "Pediatrics Checkup"
+        assert (
+            await conv_ctrl.session_model.rename_session(
+                "sess_tenant_beta", "Hijacked Title", tenant_id="usr_alpha"
+            )
+            is None
+        )
+
+        # Cross-tenant update & cancel must return None (blocked)
+        assert (
+            await hosp_model.update_booking(
+                booking_reference=beta_ref,
+                patient_phone="01099998888",
+                tenant_id="usr_alpha",
+            )
+            is None
+        )
+        assert (
+            await hosp_model.cancel_booking(
+                booking_reference=beta_ref,
+                tenant_id="usr_alpha",
+            )
+            is None
+        )
+        # Same-tenant update with Arabic digits succeeds
+        updated_beta = await hosp_model.update_booking(
+            booking_reference=beta_ref,
+            patient_phone="٠١٢٣٤٥٦٧٨٩٠",
+            tenant_id="usr_beta",
+        )
+        assert updated_beta is not None
+        assert updated_beta.patient_phone == "01234567890"
+
+        # 17) Lightweight PIN-protected WorkspaceAccount (2-word name uniqueness + PBKDF2 PIN check)
+        from models.WorkspaceModel import WorkspaceModel
+
+        ws_model = WorkspaceModel(session_factory=hosp_model.session_factory)
+        acc = await ws_model.register_account(
+            full_name="مروة فوزي",
+            pin="١٢٣٤",
+            tenant_id="usr_marwa",
+            phone="01012345678",
+        )
+        assert acc.tenant_id == "usr_marwa"
+        assert acc.pin_hash != "1234" and "$" in acc.pin_hash
+
+        # Duplicate name (even with Teh-Marbuta/Heh variant) must be rejected
+        with pytest.raises(ValueError, match="NAME_TAKEN"):
+            await ws_model.register_account(
+                full_name="مروه فوزى",
+                pin="9999",
+                tenant_id="usr_other",
+            )
+
+        # Wrong PIN rejected; right PIN returns exact tenant_id; change_pin enforces current PIN
+        assert await ws_model.authenticate_account("مروة فوزي", "0000") is None
+        authed = await ws_model.authenticate_account("مروة فوزي", "1234")
+        assert authed is not None and authed.tenant_id == "usr_marwa"
+        with pytest.raises(ValueError, match="WRONG_CURRENT_PIN"):
+            await ws_model.change_pin("usr_marwa", "9999", "5678")
+        assert await ws_model.change_pin("usr_marwa", "1234", "٥٦٧٨") is not None
+        assert await ws_model.authenticate_account("مروة فوزي", "1234") is None
+        assert await ws_model.authenticate_account("مروة فوزي", "5678") is not None
+
+        # 18) Out-of-network country (Dubai, UAE) explicitly states no branch in UAE + recommends closest international branch
+        p_dubai, _ = await conv_ctrl.action_controller.list_branches(
+            snapshot=snap,
+            slots={},
+            lang="ar",
+            wants_nearest=True,
+            user_location_query="دبي",
+            user_lat=25.2048,
+            user_lon=55.2708,
+            user_country="UAE",
+        )
+        assert p_dubai["no_branch_in_country"] is True
+        assert "لا يوجد لدينا فرع" in p_dubai["recommendation"]
+        assert p_dubai["nearest_branch"]["code"] == "dammam"
+
+        # 19) Patient slots (name/age) reset cleanly after booking + duplicate booking prevented idempotently
+        p_father, slots_after_father = await conv_ctrl.action_controller.book_appointment(
+            session_id="sess_family_dup",
+            tenant_id="usr_family",
+            snapshot=snap,
+            doctor_query="Dr. Ahmed El-Masry",
+            specialty_query=None,
+            branch_query=None,
+            patient_note=None,
+            patient_name="كمال محمود",
+            patient_phone="01033334444",
+            patient_age=65,
+            visit_type="first_visit",
+            preferred_day="Saturday",
+            preferred_date=_next_day_iso(5, min_days_ahead=4),
+            slots={},
+            lang="ar",
+        )
+        assert p_father["status"] == "verified"
+        assert "patient_age" not in slots_after_father
+        assert "patient_name" not in slots_after_father
+
+        # Submitting exact same booking again returns existing booking_reference without duplicating DB row
+        p_father_dup, _ = await conv_ctrl.action_controller.book_appointment(
+            session_id="sess_family_dup",
+            tenant_id="usr_family",
+            snapshot=snap,
+            doctor_query="Dr. Ahmed El-Masry",
+            specialty_query=None,
+            branch_query=None,
+            patient_note=None,
+            patient_name="كمال محمود",
+            patient_phone="01033334444",
+            patient_age=65,
+            visit_type="first_visit",
+            preferred_day="Saturday",
+            preferred_date=_next_day_iso(5, min_days_ahead=4),
+            slots={},
+            lang="ar",
+        )
+        assert p_father_dup["status"] == "verified"
+        assert p_father_dup.get("duplicate_prevented") is True
+        assert p_father_dup["booking_reference"] == p_father["booking_reference"]
+        fam_rows = await hosp_model.list_bookings(tenant_id="usr_family")
+        assert len(fam_rows) == 1
     finally:
         await engine.dispose()

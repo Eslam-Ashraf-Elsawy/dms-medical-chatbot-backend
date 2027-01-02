@@ -196,10 +196,13 @@ class IntentRouter(BaseController):
         bookings_count: int = 0,
         model_id: Optional[str] = None,
         request_id: Optional[str] = None,
+        fallback_lang: Optional[str] = None,
     ) -> RouterResult:
         slots = slots or {}
         cleaned = (message or "").strip()
-        lang = detect_query_language(cleaned, fallback_lang=self.app_settings.DEFAULT_LANG)
+        lang = detect_query_language(
+            cleaned, fallback_lang=fallback_lang or self.app_settings.DEFAULT_LANG
+        )
 
         if _GREETING_RE.match(cleaned):
             return RouterResult(

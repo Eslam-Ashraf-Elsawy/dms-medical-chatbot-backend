@@ -1,3 +1,5 @@
+name: dms-medical-chatbot
+
 services:
   backend:
     build:
@@ -7,19 +9,43 @@ services:
     ports:
       - "8000:8000"
     env_file:
-      - ../.env
+      - path: ../.env
+        required: false
     environment:
       - COMPUTE_MODE=${COMPUTE_MODE:-cpu}
+      - AUTO_INDEX_KB_ON_START=${AUTO_INDEX_KB_ON_START:-true}
       - MODEL_CACHE_DIR=/app/cache
-      - DATABASE_URL=${DATABASE_URL:-sqlite+aiosqlite:////app/data/dms_hospital.db}
-      - VECTOR_DB_PATH=${VECTOR_DB_PATH:-/app/data/qdrant_db}
+      # Store mutable SQLite + Qdrant local files in /app/storage so /app/data seed/KB remain intact
+      - DATABASE_URL=${DOCKER_DATABASE_URL:-sqlite+aiosqlite:////app/storage/dms_hospital.db}
+      - VECTOR_DB_PATH=${DOCKER_VECTOR_DB_PATH:-/app/storage/qdrant_db}
+      - LOCAL_API_URL=${DOCKER_LOCAL_API_URL:-http://host.docker.internal:11434/v1}
     volumes:
-      - ../src:/app/src
-      - dms_app_data:/app/data
+      - dms_app_storage:/app/storage
       - dms_model_cache:/app/cache
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    restart: "no"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 300s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../../dms-medical-chatbot-frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://127.0.0.1:8000}
+    container_name: dms_medical_frontend
+    profiles: ["fullstack"]
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
 
   qdrant:
     image: qdrant/qdrant:latest
@@ -29,7 +55,7 @@ services:
       - "6333:6333"
     volumes:
       - dms_qdrant_data:/qdrant/storage
-    restart: "no"
+    restart: unless-stopped
 
   postgres:
     image: postgres:16-alpine
@@ -48,7 +74,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    restart: "no"
+    restart: unless-stopped
 
   ollama:
     image: ollama/ollama:latest
@@ -58,10 +84,10 @@ services:
       - "11434:11434"
     volumes:
       - dms_ollama_models:/root/.ollama
-    restart: "no"
+    restart: unless-stopped
 
 volumes:
-  dms_app_data:
+  dms_app_storage:
   dms_model_cache:
   dms_qdrant_data:
   dms_postgres_data:

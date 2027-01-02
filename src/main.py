@@ -22,10 +22,12 @@ from models.database import build_async_engine, build_session_factory, ensure_bo
 from models.db_schemes import Base
 from models.HospitalModel import HospitalModel
 from models.SessionModel import SessionModel
+from models.WorkspaceModel import WorkspaceModel
 from routes.base import base_router
 from routes.chat import chat_router
 from routes.hospital import hospital_router
 from routes.voice import voice_router
+from routes.workspace import workspace_router
 from scripts.seed_and_index import seed_hospital_database
 from stores.llm.LLMProviderFactory import LLMProviderFactory
 from stores.llm.templates.template_parser import TemplateParser
@@ -95,8 +97,10 @@ async def lifespan(app: FastAPI):
 
     hospital_model = HospitalModel(session_factory=session_factory)
     session_model = SessionModel(session_factory=session_factory)
+    workspace_model = WorkspaceModel(session_factory=session_factory)
     app.state.hospital_model = hospital_model
     app.state.session_model = session_model
+    app.state.workspace_model = workspace_model
 
     nlp_controller = NLPController(
         vectordb_client=vectordb_client,
@@ -201,6 +205,7 @@ def create_app() -> FastAPI:
     app.include_router(chat_router)
     app.include_router(hospital_router)
     app.include_router(voice_router)
+    app.include_router(workspace_router)
     return app
 
 

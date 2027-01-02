@@ -15,6 +15,11 @@ from models.db_schemes import (
     Specialization,
 )
 
+_ARABIC_DIGITS_MAP = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_EGYPT_SAUDI_MOBILE_RE = re.compile(
+    r"^(?:01[0125]\d{8}|\+201[0125]\d{8}|05[013456789]\d{7}|\+9665[013456789]\d{7})$"
+)
+
 
 class HospitalModel:
     """Short-lived async data model for structured hospital directory queries and booking persistence."""
@@ -91,6 +96,44 @@ class HospitalModel:
             return True
         return (target - date.today()).days >= min_days
 
+    async def find_active_duplicate_booking(
+        self,
+        tenant_id: str,
+        doctor_id: int,
+        preferred_date: Optional[str] = None,
+        preferred_day: Optional[str] = None,
+        patient_name: Optional[str] = None,
+    ) -> Optional[BookingRecord]:
+        """Return an existing non-cancelled booking matching the same tenant, doctor, date/day, and patient."""
+        async with self.session_factory() as db:
+            stmt = (
+                sa.select(BookingRecord)
+                .options(
+                    selectinload(BookingRecord.hospital),
+                    selectinload(BookingRecord.branch),
+                    selectinload(BookingRecord.specialization),
+                    selectinload(BookingRecord.doctor),
+                )
+                .where(
+                    BookingRecord.tenant_id == (tenant_id or "default"),
+                    BookingRecord.doctor_id == doctor_id,
+                    BookingRecord.status != "cancelled",
+                )
+                .order_by(BookingRecord.id.desc())
+            )
+            if preferred_date:
+                stmt = stmt.where(BookingRecord.preferred_date == preferred_date)
+            elif preferred_day:
+                stmt = stmt.where(BookingRecord.preferred_day == preferred_day)
+            res = await db.execute(stmt)
+            candidates = list(res.scalars().all())
+            norm_target = " ".join((patient_name or "").strip().lower().split())
+            for rec in candidates:
+                norm_existing = " ".join((rec.patient_name or "").strip().lower().split())
+                if not norm_target or not norm_existing or norm_target == norm_existing:
+                    return rec
+            return None
+
     async def create_booking_record(
         self,
         booking_reference: str,
@@ -99,6 +142,7 @@ class HospitalModel:
         branch_id: int,
         specialization_id: int,
         doctor_id: int,
+        tenant_id: str = "default",
         patient_name: Optional[str] = None,
         patient_phone: Optional[str] = None,
         patient_age: Optional[int] = None,
@@ -112,6 +156,7 @@ class HospitalModel:
             record = BookingRecord(
                 booking_reference=booking_reference,
                 session_id=session_id,
+                tenant_id=tenant_id or "default",
                 hospital_id=hospital_id,
                 branch_id=branch_id,
                 specialization_id=specialization_id,
@@ -131,9 +176,11 @@ class HospitalModel:
             await db.refresh(record)
             return record
 
-    async def list_bookings_by_session(self, session_id: str) -> List[BookingRecord]:
+    async def list_bookings_by_session(
+        self, session_id: str, tenant_id: Optional[str] = None
+    ) -> List[BookingRecord]:
         async with self.session_factory() as db:
-            res = await db.execute(
+            stmt = (
                 sa.select(BookingRecord)
                 .options(
                     selectinload(BookingRecord.hospital),
@@ -144,10 +191,16 @@ class HospitalModel:
                 .where(BookingRecord.session_id == session_id)
                 .order_by(BookingRecord.id)
             )
+            if tenant_id:
+                stmt = stmt.where(BookingRecord.tenant_id == tenant_id)
+            res = await db.execute(stmt)
             return list(res.scalars().all())
 
     async def list_bookings(
-        self, session_id: Optional[str] = None, limit: int = 50
+        self,
+        session_id: Optional[str] = None,
+        tenant_id: Optional[str] = "default",
+        limit: int = 50,
     ) -> List[BookingRecord]:
         async with self.session_factory() as db:
             stmt = (
@@ -163,6 +216,8 @@ class HospitalModel:
             )
             if session_id:
                 stmt = stmt.where(BookingRecord.session_id == session_id)
+            if tenant_id:
+                stmt = stmt.where(BookingRecord.tenant_id == tenant_id)
             res = await db.execute(stmt)
             return list(res.scalars().all())
 
@@ -187,9 +242,10 @@ class HospitalModel:
         preferred_date: Optional[str] = None,
         patient_phone: Optional[str] = None,
         visit_type: Optional[str] = None,
+        tenant_id: Optional[str] = "default",
     ) -> Optional[BookingRecord]:
         async with self.session_factory() as db:
-            res = await db.execute(
+            stmt = (
                 sa.select(BookingRecord)
                 .options(
                     selectinload(BookingRecord.hospital),
@@ -199,6 +255,9 @@ class HospitalModel:
                 )
                 .where(BookingRecord.booking_reference == booking_reference)
             )
+            if tenant_id:
+                stmt = stmt.where(BookingRecord.tenant_id == tenant_id)
+            res = await db.execute(stmt)
             record = res.scalar_one_or_none()
             if record is None:
                 return None
@@ -227,16 +286,15 @@ class HospitalModel:
 
             normalized_phone: Optional[str] = None
             if patient_phone is not None and patient_phone.strip():
-                cleaned_phone = re.sub(r"[\s\-().]", "", patient_phone.strip())
+                ascii_phone = patient_phone.strip().translate(_ARABIC_DIGITS_MAP)
+                cleaned_phone = re.sub(r"[\s\-().]", "", ascii_phone)
                 if cleaned_phone.startswith("00"):
                     cleaned_phone = f"+{cleaned_phone[2:]}"
                 if cleaned_phone.startswith("+200") and len(cleaned_phone) == 14:
                     cleaned_phone = f"+20{cleaned_phone[4:]}"
                 elif cleaned_phone.startswith("+9660") and len(cleaned_phone) == 14:
                     cleaned_phone = f"+966{cleaned_phone[5:]}"
-                if not re.match(
-                    r"^(?:01[0125]\d{8}|\+201[0125]\d{8}|05\d{8}|\+9665\d{8})$", cleaned_phone
-                ):
+                if not _EGYPT_SAUDI_MOBILE_RE.match(cleaned_phone):
                     raise ValueError("INVALID_PHONE")
                 normalized_phone = cleaned_phone
 
@@ -253,9 +311,13 @@ class HospitalModel:
             await db.refresh(record)
             return record
 
-    async def cancel_booking(self, booking_reference: str) -> Optional[BookingRecord]:
+    async def cancel_booking(
+        self,
+        booking_reference: str,
+        tenant_id: Optional[str] = "default",
+    ) -> Optional[BookingRecord]:
         async with self.session_factory() as db:
-            res = await db.execute(
+            stmt = (
                 sa.select(BookingRecord)
                 .options(
                     selectinload(BookingRecord.hospital),
@@ -265,6 +327,9 @@ class HospitalModel:
                 )
                 .where(BookingRecord.booking_reference == booking_reference)
             )
+            if tenant_id:
+                stmt = stmt.where(BookingRecord.tenant_id == tenant_id)
+            res = await db.execute(stmt)
             record = res.scalar_one_or_none()
             if record is None:
                 return None

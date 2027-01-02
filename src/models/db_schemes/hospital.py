@@ -130,6 +130,7 @@ class ChatSession(Base):
     session_id: Mapped[str] = mapped_column(sa.String(100), index=True, nullable=False)
     tenant_id: Mapped[str] = mapped_column(sa.String(64), default="default", nullable=False)
     channel_type: Mapped[str] = mapped_column(sa.String(32), default="web", nullable=False)
+    title: Mapped[Optional[str]] = mapped_column(sa.String(120), nullable=True)
     active_language: Mapped[str] = mapped_column(sa.String(16), default="en", nullable=False)
     slots_json: Mapped[Dict[str, Any]] = mapped_column(sa.JSON, default=dict, nullable=False)
     summary: Mapped[Optional[str]] = mapped_column(sa.Text, nullable=True)
@@ -181,6 +182,9 @@ class BookingRecord(Base):
     id: Mapped[int] = mapped_column(sa.Integer, primary_key=True, autoincrement=True)
     booking_reference: Mapped[str] = mapped_column(sa.String(64), unique=True, nullable=False)
     session_id: Mapped[str] = mapped_column(sa.String(100), index=True, nullable=False)
+    tenant_id: Mapped[str] = mapped_column(
+        sa.String(64), default="default", index=True, nullable=False
+    )
     hospital_id: Mapped[int] = mapped_column(
         sa.ForeignKey("hospital_groups.id", ondelete="RESTRICT"), nullable=False
     )
@@ -210,3 +214,31 @@ class BookingRecord(Base):
     branch: Mapped["Branch"] = relationship()
     specialization: Mapped["Specialization"] = relationship()
     doctor: Mapped["Doctor"] = relationship()
+
+
+class WorkspaceAccount(Base):
+    """Lightweight reviewer/patient workspace identity protected by a salted PIN hash."""
+
+    __tablename__ = "workspace_accounts"
+
+    id: Mapped[int] = mapped_column(sa.Integer, primary_key=True, autoincrement=True)
+    normalized_name: Mapped[str] = mapped_column(
+        sa.String(150), unique=True, index=True, nullable=False
+    )
+    display_name: Mapped[str] = mapped_column(sa.String(150), nullable=False)
+    pin_hash: Mapped[str] = mapped_column(sa.String(128), nullable=False)
+    tenant_id: Mapped[str] = mapped_column(sa.String(64), unique=True, index=True, nullable=False)
+    email: Mapped[Optional[str]] = mapped_column(sa.String(150), nullable=True)
+    phone: Mapped[Optional[str]] = mapped_column(sa.String(40), nullable=True)
+    age: Mapped[Optional[str]] = mapped_column(sa.String(10), nullable=True)
+    location: Mapped[Optional[str]] = mapped_column(sa.String(150), nullable=True)
+    visit_type: Mapped[Optional[str]] = mapped_column(sa.String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True),
+        server_default=sa.func.now(),
+        onupdate=sa.func.now(),
+        nullable=False,
+    )

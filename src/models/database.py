@@ -70,9 +70,10 @@ def build_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessio
 
 
 async def ensure_booking_columns(engine: AsyncEngine) -> None:
-    """Safely add new nullable columns to existing booking_records and branches tables."""
+    """Safely add new columns to existing booking_records, chat_sessions, and branches tables."""
     table_columns = {
         "booking_records": {
+            "tenant_id": "VARCHAR(64) NOT NULL DEFAULT 'default'",
             "patient_name": "VARCHAR(150)",
             "patient_phone": "VARCHAR(40)",
             "patient_age": "INTEGER",
@@ -80,6 +81,9 @@ async def ensure_booking_columns(engine: AsyncEngine) -> None:
             "visit_type": "VARCHAR(32)",
             "preferred_day": "VARCHAR(40)",
             "preferred_date": "VARCHAR(20)",
+        },
+        "chat_sessions": {
+            "title": "VARCHAR(120)",
         },
         "branches": {
             "country_en": "VARCHAR(100)",
@@ -91,6 +95,7 @@ async def ensure_booking_columns(engine: AsyncEngine) -> None:
     }
     async with engine.begin() as conn:
         dialect = engine.dialect.name.lower()
+        added_booking_tenant = False
         for table_name, needed in table_columns.items():
             if "sqlite" in dialect:
                 res = await conn.execute(sa.text(f"PRAGMA table_info({table_name})"))
@@ -109,6 +114,22 @@ async def ensure_booking_columns(engine: AsyncEngine) -> None:
                     await conn.execute(
                         sa.text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}")
                     )
+                    if table_name == "booking_records" and col_name == "tenant_id":
+                        added_booking_tenant = True
+
+        # Backfill legacy booking_records.tenant_id from their owning chat_sessions
+        if added_booking_tenant:
+            await conn.execute(
+                sa.text(
+                    "UPDATE booking_records "
+                    "SET tenant_id = COALESCE("
+                    "  (SELECT cs.tenant_id FROM chat_sessions cs "
+                    "   WHERE cs.session_id = booking_records.session_id LIMIT 1), "
+                    "  'default'"
+                    ") "
+                    "WHERE tenant_id = 'default'"
+                )
+            )
 
 
 async def get_db_session(

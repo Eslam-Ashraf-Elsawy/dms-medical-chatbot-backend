@@ -22,19 +22,25 @@ _DAY_LABELS_AR: Dict[str, str] = {
 def _validate_patient_name(name: Optional[str]) -> bool:
     if not name or not name.strip():
         return False
-    cleaned = name.strip()
-    if len(cleaned) < 2 or len(cleaned) > 100:
+    cleaned = re.sub(r"\s+", " ", name.strip())
+    if len(cleaned) < 5 or len(cleaned) > 100:
         return False
     if not re.match(r"^[A-Za-z\u0600-\u06FF\s'.\-]+$", cleaned):
         return False
-    letters = re.findall(r"[A-Za-z\u0621-\u064A]", cleaned)
-    return len(letters) >= 2
+    parts = [p for p in cleaned.split(" ") if p]
+    if len(parts) < 2:
+        return False
+    return all(len(re.findall(r"[A-Za-z\u0621-\u064A]", part)) >= 2 for part in parts)
+
+
+_ARABIC_DIGITS_MAP = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
 def _validate_egypt_or_saudi_mobile(raw: Optional[str]) -> Tuple[bool, str]:
     if not raw or not raw.strip():
         return False, ""
-    cleaned = re.sub(r"[\s\-().]", "", raw.strip())
+    ascii_raw = raw.strip().translate(_ARABIC_DIGITS_MAP)
+    cleaned = re.sub(r"[\s\-().]", "", ascii_raw)
     if cleaned.startswith("00"):
         cleaned = f"+{cleaned[2:]}"
     # Normalize optional extra leading 0 after country code (+20010... / +96605...)
@@ -42,7 +48,10 @@ def _validate_egypt_or_saudi_mobile(raw: Optional[str]) -> Tuple[bool, str]:
         cleaned = f"+20{cleaned[4:]}"
     elif cleaned.startswith("+9660") and len(cleaned) == 14:
         cleaned = f"+966{cleaned[5:]}"
-    if re.match(r"^(?:01[0125]\d{8}|\+201[0125]\d{8}|05\d{8}|\+9665\d{8})$", cleaned):
+    if re.match(
+        r"^(?:01[0125]\d{8}|\+201[0125]\d{8}|05[013456789]\d{7}|\+9665[013456789]\d{7})$",
+        cleaned,
+    ):
         return True, cleaned
     return False, cleaned
 
@@ -141,23 +150,94 @@ class HospitalActionController(BaseController):
                 branches=snapshot.branches,
                 country_hint=user_country or slots.get("active_country"),
             )
+            # Scope nearest results to the closest branch's country so users never get branches 1,500+ km away in another country
+            primary_country = (
+                getattr(ranked[0][0], "country_en", None) if ranked else None
+            )
+            if primary_country:
+                same_country_ranked = [
+                    (b, d)
+                    for b, d in ranked
+                    if getattr(b, "country_en", None) == primary_country
+                ]
+                if same_country_ranked:
+                    ranked = same_country_ranked
+
             serialized = []
             for b, dist_km in ranked:
                 item = _serialize_branch(b, lang)
                 if dist_km is not None:
                     item["distance_km"] = dist_km
                 serialized.append(item)
-            if user_country:
+
+            loc_label = (user_location_query or branch_query or "").strip() or None
+            nearest_item = serialized[0] if serialized else None
+            no_branch_in_country = bool(
+                user_country
+                and not DirectoryMatcher.find_matching_branches(user_country, snapshot.branches)
+            )
+            recommendation_msg: Optional[str] = None
+            if ranked and nearest_item:
+                top_branch = ranked[0][0]
+                new_slots["nearest_branch_code"] = top_branch.code
+                new_slots["last_viewed_branch"] = top_branch.code
+                if not no_branch_in_country and getattr(top_branch, "country_en", None):
+                    new_slots["active_country"] = top_branch.country_en
+                b_name = nearest_item["name"]
+                b_country = nearest_item.get("country") or ""
+                b_addr = nearest_item.get("address") or ""
+                dist_val = nearest_item.get("distance_km")
+                if lang == "ar":
+                    loc_part = f" ({loc_label})" if loc_label else ""
+                    dist_part = f" على بُعد حوالي {dist_val} كم" if dist_val is not None else ""
+                    addr_part = f" — العنوان: {b_addr}" if b_addr else ""
+                    country_part = f" ({b_country})" if b_country else ""
+                    if no_branch_in_country:
+                        place_txt = loc_label or user_country or ""
+                        recommendation_msg = (
+                            f"لا يوجد لدينا فرع حالياً في {place_txt}. "
+                            f"أقرب فرع دولي متاح لنا هو فرع {b_name}{country_part}{dist_part}{addr_part}."
+                        )
+                    else:
+                        recommendation_msg = (
+                            f"أقرب فرع لك بناءً على موقعك{loc_part} هو فرع {b_name}{dist_part}{addr_part}. "
+                            "يمكنك استعراض التخصصات المتاحة به أو حجز موعدك مباشرة من البطاقة أدناه."
+                        )
+                else:
+                    loc_part = f" ({loc_label})" if loc_label else ""
+                    dist_part = f" (~{dist_val} km away)" if dist_val is not None else ""
+                    addr_part = f" — Address: {b_addr}" if b_addr else ""
+                    country_part = f" ({b_country})" if b_country else ""
+                    if no_branch_in_country:
+                        place_txt = loc_label or user_country or ""
+                        recommendation_msg = (
+                            f"We do not currently have a branch in {place_txt}. "
+                            f"Our closest international branch is the {b_name} branch{country_part}{dist_part}{addr_part}."
+                        )
+                    else:
+                        recommendation_msg = (
+                            f"Based on your location{loc_part}, your closest branch is the {b_name} branch{dist_part}{addr_part}. "
+                            "You can view its available specialties or book directly below."
+                        )
+            elif user_country:
                 c_matches = DirectoryMatcher.find_matching_branches(user_country, snapshot.branches)
                 if c_matches and getattr(c_matches[0], "country_en", None):
                     new_slots["active_country"] = c_matches[0].country_en
+
             return (
                 {
                     "action": "list_branches",
                     "status": "nearest_branches_found",
                     "hospital": hospital_name,
                     **({"hospital_id": hospital.id} if hospital else {}),
-                    "requested_location": (user_location_query or branch_query or "").strip() or None,
+                    "requested_location": loc_label,
+                    **(
+                        {"no_branch_in_country": True, "requested_country": user_country}
+                        if no_branch_in_country
+                        else {}
+                    ),
+                    **({"recommendation": recommendation_msg} if recommendation_msg else {}),
+                    **({"nearest_branch": nearest_item} if nearest_item else {}),
                     "branches": serialized,
                 },
                 new_slots,
@@ -210,11 +290,13 @@ class HospitalActionController(BaseController):
         snapshot: DirectorySnapshot,
         slots: Dict[str, Any],
         lang: str,
+        tenant_id: str = "default",
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         new_slots = dict(slots)
         hospital = snapshot.hospital
         hospital_name = self._hospital_label(hospital, lang)
-        records = await self.hospital_model.list_bookings_by_session(session_id)
+        # Scope strictly to this tenant's workspace so users see all their own bookings across chats with zero cross-tenant leakage
+        records = await self.hospital_model.list_bookings(tenant_id=tenant_id, limit=50)
 
         bookings_list: List[Dict[str, Any]] = []
         for rec in records:
@@ -603,6 +685,7 @@ class HospitalActionController(BaseController):
         visit_type: Optional[str] = None,
         preferred_day: Optional[str] = None,
         preferred_date: Optional[str] = None,
+        tenant_id: str = "default",
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         new_slots = dict(slots)
         if patient_name and patient_name.strip():
@@ -1026,9 +1109,9 @@ class HospitalActionController(BaseController):
         if resolved_patient_name:
             if not _validate_patient_name(resolved_patient_name):
                 validation_errors.append(
-                    "يرجى إدخال اسم المريض الصحيح (حرفين على الأقل بدون أرقام)."
+                    "يرجى إدخال اسم المريض الثنائي الصحيح (الاسم الأول واسم العائلة، بدون أرقام)."
                     if lang == "ar"
-                    else "Please provide a valid patient name (at least 2 letters, no digits)."
+                    else "Please provide the patient's two-part full name (first and last name, no digits)."
                 )
                 resolved_patient_name = None
                 new_slots.pop("patient_name", None)
@@ -1061,15 +1144,33 @@ class HospitalActionController(BaseController):
         if require_details and not resolved_visit_type:
             missing_gate_fields.append("visit_type")
 
-        # Gate 5: Optional Age bounds sanity check
-        if resolved_patient_age is not None and not (1 <= int(resolved_patient_age) <= 120):
-            validation_errors.append(
-                "يرجى إدخال عمر صحيح بين 1 و120 سنة."
-                if lang == "ar"
-                else "Please enter a valid patient age between 1 and 120."
-            )
-            resolved_patient_age = None
-            new_slots.pop("patient_age", None)
+        # Gate 5: Age bounds & clinical specialty consistency (e.g., Pediatrics serves <= 18)
+        if resolved_patient_age is not None:
+            age_int = int(resolved_patient_age)
+            if not (1 <= age_int <= 120):
+                validation_errors.append(
+                    "يرجى إدخال عمر صحيح بين 1 و120 سنة."
+                    if lang == "ar"
+                    else "Please enter a valid patient age between 1 and 120."
+                )
+                resolved_patient_age = None
+                new_slots.pop("patient_age", None)
+                if "patient_age" not in missing_gate_fields:
+                    missing_gate_fields.append("patient_age")
+            elif (
+                selected_doctor.specialization
+                and selected_doctor.specialization.code == "pediatrics"
+                and age_int > 18
+            ):
+                validation_errors.append(
+                    "عيادة طب الأطفال مخصصة لمن هم بعمر 18 سنة أو أقل؛ يرجى تأكيد عمر المريض الصحيح أو اختيار تخصص للبالغين مثل الباطنة العامة."
+                    if lang == "ar"
+                    else "Pediatrics is for patients aged 18 or under. Please confirm the patient's age or choose an adult specialty such as Internal Medicine."
+                )
+                resolved_patient_age = None
+                new_slots.pop("patient_age", None)
+                if "patient_age" not in missing_gate_fields:
+                    missing_gate_fields.append("patient_age")
 
         if missing_gate_fields or validation_errors:
             new_slots["booking_state"] = "collecting"
@@ -1077,6 +1178,12 @@ class HospitalActionController(BaseController):
             new_slots["branch_code"] = selected_doctor.branch.code
             new_slots["specialty_code"] = selected_doctor.specialization.code
             prefill_location = resolved_patient_location or new_slots.get("user_location_query")
+            verified_branch_obj = selected_doctor.branch
+            verified_hospital_obj = (
+                verified_branch_obj.hospital if verified_branch_obj else None
+            ) or hospital
+            hosp_label = self._hospital_label(verified_hospital_obj, lang)
+            b_label = _loc(verified_branch_obj.name_en, verified_branch_obj.name_ar, lang)
             return (
                 {
                     "action": "book_appointment",
@@ -1085,16 +1192,17 @@ class HospitalActionController(BaseController):
                     **({"validation_errors": validation_errors} if validation_errors else {}),
                     "resolved_slots": {
                         "doctor_name": _loc(selected_doctor.name_en, selected_doctor.name_ar, lang),
+                        "doctor_id": selected_doctor.id,
                         "specialty": _loc(
                             selected_doctor.specialization.name_en,
                             selected_doctor.specialization.name_ar,
                             lang,
                         ),
-                        "branch": _loc(
-                            selected_doctor.branch.name_en,
-                            selected_doctor.branch.name_ar,
-                            lang,
-                        ),
+                        "specialty_id": selected_doctor.specialization.id,
+                        "branch": b_label,
+                        "branch_id": verified_branch_obj.id,
+                        "hospital": _format_hospital_branch(hosp_label, b_label, lang),
+                        "hospital_id": verified_hospital_obj.id,
                         "available_days": doc_days,
                         "patient_name": resolved_patient_name,
                         "patient_phone": resolved_patient_phone,
@@ -1113,36 +1221,62 @@ class HospitalActionController(BaseController):
                 new_slots,
             )
 
-        # 4) Verified against DB -> derive canonical branch/specialty/hospital & persist BookingRecord
+        # 4) Verified against DB -> idempotent duplicate guard -> persist BookingRecord
         verified_branch = selected_doctor.branch
         verified_spec = selected_doctor.specialization
         verified_hospital = (verified_branch.hospital if verified_branch else None) or hospital
 
-        ref_prefix = (
-            (verified_hospital.code or self.app_settings.BOOKING_REF_PREFIX).upper()[:4]
-            if verified_hospital
-            else self.app_settings.BOOKING_REF_PREFIX.upper()
-        )
-        seq = await self.hospital_model.next_booking_sequence()
-        booking_ref = f"{ref_prefix}-{date.today().strftime('%y%m%d')}-{seq:04d}"
-        await self.hospital_model.create_booking_record(
-            booking_reference=booking_ref,
-            session_id=session_id,
-            hospital_id=verified_hospital.id,
-            branch_id=verified_branch.id,
-            specialization_id=verified_spec.id,
+        existing_dup = await self.hospital_model.find_active_duplicate_booking(
+            tenant_id=tenant_id or "default",
             doctor_id=selected_doctor.id,
-            patient_name=resolved_patient_name,
-            patient_phone=resolved_patient_phone,
-            patient_age=resolved_patient_age,
-            patient_location=resolved_patient_location,
-            visit_type=resolved_visit_type,
-            preferred_day=resolved_preferred_day,
             preferred_date=resolved_preferred_date,
-            patient_note=patient_note,
+            preferred_day=resolved_preferred_day,
+            patient_name=resolved_patient_name,
         )
+        duplicate_prevented = False
+        if existing_dup is not None:
+            booking_ref = existing_dup.booking_reference
+            duplicate_prevented = True
+            resolved_patient_name = existing_dup.patient_name or resolved_patient_name
+            resolved_patient_phone = existing_dup.patient_phone or resolved_patient_phone
+            resolved_patient_age = (
+                existing_dup.patient_age
+                if existing_dup.patient_age is not None
+                else resolved_patient_age
+            )
+            resolved_patient_location = (
+                existing_dup.patient_location or resolved_patient_location
+            )
+            resolved_visit_type = existing_dup.visit_type or resolved_visit_type
+            resolved_preferred_day = existing_dup.preferred_day or resolved_preferred_day
+            resolved_preferred_date = existing_dup.preferred_date or resolved_preferred_date
+        else:
+            ref_prefix = (
+                (verified_hospital.code or self.app_settings.BOOKING_REF_PREFIX).upper()[:4]
+                if verified_hospital
+                else self.app_settings.BOOKING_REF_PREFIX.upper()
+            )
+            seq = await self.hospital_model.next_booking_sequence()
+            booking_ref = f"{ref_prefix}-{date.today().strftime('%y%m%d')}-{seq:04d}"
+            await self.hospital_model.create_booking_record(
+                booking_reference=booking_ref,
+                session_id=session_id,
+                tenant_id=tenant_id or "default",
+                hospital_id=verified_hospital.id,
+                branch_id=verified_branch.id,
+                specialization_id=verified_spec.id,
+                doctor_id=selected_doctor.id,
+                patient_name=resolved_patient_name,
+                patient_phone=resolved_patient_phone,
+                patient_age=resolved_patient_age,
+                patient_location=resolved_patient_location,
+                visit_type=resolved_visit_type,
+                preferred_day=resolved_preferred_day,
+                preferred_date=resolved_preferred_date,
+                patient_note=patient_note,
+            )
 
-        # Reset booking state machine cleanly so subsequent bookings in the same session start fresh
+        # Reset booking state machine & patient-specific slots cleanly so booking for another family member never leaks age/name
         new_slots["booking_state"] = "idle"
         for transient_key in (
             "pending_action",
@@ -1156,6 +1290,9 @@ class HospitalActionController(BaseController):
             "preferred_day",
             "preferred_date",
             "visit_type",
+            "patient_name",
+            "patient_age",
+            "patient_location",
         ):
             new_slots.pop(transient_key, None)
         new_slots["last_booking_reference"] = booking_ref
@@ -1168,6 +1305,7 @@ class HospitalActionController(BaseController):
         payload = {
             "action": "book_appointment",
             "status": "verified",
+            **({"duplicate_prevented": True} if duplicate_prevented else {}),
             "booking_reference": booking_ref,
             "doctor_name": doc_name,
             "doctor_id": selected_doctor.id,
