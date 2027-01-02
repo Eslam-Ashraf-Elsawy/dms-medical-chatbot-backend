@@ -11,7 +11,9 @@ from fastapi import UploadFile
 from controllers.BaseController import BaseController
 from helpers.entity_matcher import DirectorySnapshot
 from helpers.exceptions import AudioValidationError, TranscriptionError
+from helpers.guardrails import check_text_safety
 from helpers.middleware import get_request_id
+from stores.llm.LLMInterface import LLMInterface
 from stores.stt.STTInterface import STTInterface, TranscriptionResult
 
 logger = logging.getLogger("dms_medical.voice")
@@ -37,17 +39,19 @@ def build_domain_stt_prompt(
     snapshot: Optional[DirectorySnapshot],
     extra_prompt: Optional[str] = None,
     max_chars: int = 500,
+    colloquial_prompt: Optional[str] = None,
 ) -> Optional[str]:
     """
-    Build a concise bilingual Whisper prompt from live DB directory entities (hospital,
-    branches, specializations, and doctors) with zero hardcoded names.
+    Build a concise bilingual Whisper prompt combining dialect style anchors with live DB
+    directory entities (hospital, branches, specializations, and doctors) with zero hardcodes.
     """
     if max_chars <= 0:
         return (extra_prompt or "").strip() or None
 
     candidates: List[str] = []
-    if extra_prompt and extra_prompt.strip():
-        candidates.append(extra_prompt.strip())
+    for prefix_prompt in (colloquial_prompt, extra_prompt):
+        if prefix_prompt and prefix_prompt.strip():
+            candidates.append(prefix_prompt.strip())
 
     if snapshot is not None:
         if snapshot.hospital is not None:
@@ -90,18 +94,71 @@ def build_domain_stt_prompt(
 
 class VoiceController(BaseController):
     """
-    Validates uploaded audio payloads (format, size, emptiness) and runs Speech-to-Text
-    off the asyncio event loop without retaining temporary audio files on disk.
+    Validates uploaded audio payloads (format, size, emptiness), runs Speech-to-Text
+    off the asyncio event loop, and optionally runs non-hallucinating ASR post-correction.
     """
 
     def __init__(
         self,
         stt_client: Optional[STTInterface],
         domain_prompt: Optional[str] = None,
+        generation_client: Optional[LLMInterface] = None,
     ):
         super().__init__()
         self.stt_client = stt_client
         self.domain_prompt = (domain_prompt or "").strip() or None
+        self.generation_client = generation_client
+
+    def _post_correct_transcript(self, raw_text: str, detected_lang: str) -> str:
+        """
+        Repair phonetic ASR typos and MSA over-normalization on Egyptian/English medical queries
+        strictly without answering the query, changing intent, or inventing extra words.
+        """
+        cleaned = (raw_text or "").strip()
+        if (
+            not cleaned
+            or len(cleaned) < 10
+            or not self.app_settings.STT_LLM_POST_CORRECTION
+            or self.generation_client is None
+        ):
+            return cleaned
+
+        sys_prompt = (
+            "You are a strict Speech-to-Text (ASR) post-correction editor for a bilingual Egyptian/English medical portal.\n"
+            "Fix ONLY obvious ASR phonetic typos, MSA over-normalization of Egyptian Arabic (e.g. 'عباي'->'عيني', "
+            "'أني لدي'->'عندي', 'انظر'->'بص', 'ساعات يحصل ماء'->'ساعات بيحصل مع'), or misheard hospital names using the glossary.\n"
+            f"Directory & Dialect Glossary: {self.domain_prompt or ''}\n"
+            "STRICT RULES:\n"
+            "- Output ONLY the corrected transcript text, with NO quotes, NO labels, NO explanations, and NEVER answer the user's question.\n"
+            "- Replace any stray non-Arabic script characters (e.g., Urdu/Persian letters like گ چ پ ژ ڈ ڑ ٹ ک ی) with clean Arabic spelling matching the Egyptian medical context.\n"
+            "- NEVER add words, expand greetings (e.g. NEVER turn 'سلام عليكم' into 'السلام عليكم ورحمة الله وبركاته'), or invent missing phrases.\n"
+            "- Preserve the speaker's original Egyptian Arabic or English phrasing and length closely.\n"
+            "- If the transcript is already clear, return it unchanged."
+        )
+        try:
+            corrected = self.generation_client.generate_text(
+                prompt=f"Detected language: {detected_lang}\nRaw ASR transcript:\n{cleaned}",
+                chat_history=[
+                    self.generation_client.construct_prompt(
+                        prompt=sys_prompt,
+                        role=self.generation_client.enums.SYSTEM.value,
+                    )
+                ],
+                max_output_tokens=self.app_settings.STT_POST_CORRECTION_MAX_TOKENS,
+                temperature=0.0,
+                request_id=get_request_id(),
+            )
+            candidate = (corrected or "").strip().strip('"').strip("'")
+            if (
+                candidate
+                and len(candidate) <= max(len(cleaned) * 1.5, len(cleaned) + 40)
+                and len(candidate) >= len(cleaned) * 0.4
+                and check_text_safety(candidate).is_safe
+            ):
+                return candidate
+        except Exception as exc:
+            logger.debug("ASR LLM post-correction skipped (%s); keeping raw transcript.", exc)
+        return cleaned
 
     def validate_audio_filename(self, filename: Optional[str]) -> str:
         safe_name = os.path.basename((filename or "").strip())
@@ -182,5 +239,20 @@ class VoiceController(BaseController):
                 "No recognizable speech was detected in the uploaded audio.",
                 status_code=422,
             )
+
+        if getattr(self.stt_client, "requires_post_correction", True):
+            polished_text = await asyncio.to_thread(
+                self._post_correct_transcript, result.text, result.language
+            )
+            if polished_text != result.text:
+                result = TranscriptionResult(
+                    text=polished_text,
+                    language=result.language,
+                    language_probability=result.language_probability,
+                    duration_seconds=result.duration_seconds,
+                    model_id=result.model_id,
+                    device=result.device,
+                    compute_type=result.compute_type,
+                )
 
         return result

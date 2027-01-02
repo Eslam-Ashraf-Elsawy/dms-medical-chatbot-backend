@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     VECTOR_DB_TIMEOUT_SECONDS: float = 10.0
 
     # ========================= Active Generation Provider =========================
-    # Options: "LOCAL" (Ollama / vLLM / LM Studio), "OPENROUTER", "OPENAI", "COHERE", "AZURE"
+    # Options: "LOCAL" (Ollama / vLLM / LM Studio), "OPENROUTER", "OPENAI", "COHERE", "AZURE", "GEMINI"
     GENERATION_BACKEND: str = "LOCAL"
     ALLOW_LOCAL_FALLBACK: bool = True
 
@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     # 4) Cohere Cloud
     COHERE_API_KEY: Optional[str] = None
     COHERE_MODEL_ID: str = "command-a-03-2025"
+
+    # 5) Google Gemini Cloud (OpenAI-compatible chat completions endpoint)
+    GEMINI_LLM_API_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    GEMINI_MODEL_ID: str = "gemini-2.5-flash"
 
     # 5) Azure AI Foundry / Azure OpenAI
     AZURE_AUTH_MODE: str = "api_key"
@@ -88,11 +92,19 @@ class Settings(BaseSettings):
         return value
 
     # ========================= Voice Input =========================
-    # Options: "LOCAL" (faster-whisper offline) | "OPENAI" / "GROQ" (cloud audio/transcriptions)
+    # Options: "LOCAL" (faster-whisper offline) | "OPENAI" | "GROQ" | "DEEPGRAM" | "GEMINI"
     STT_BACKEND: str = "LOCAL"
     OPENAI_STT_API_KEY: Optional[str] = None
     OPENAI_STT_API_URL: Optional[str] = None
     OPENAI_STT_MODEL_ID: str = "whisper-1"
+    DEEPGRAM_API_KEY: Optional[str] = None
+    DEEPGRAM_MODEL_ID: str = "nova-3"
+    DEEPGRAM_LANGUAGE: str = "multi"
+    DEEPGRAM_ARABIC_LANGUAGE: str = "ar-EG"
+    DEEPGRAM_API_URL: str = "https://api.deepgram.com/v1/listen"
+    GEMINI_API_KEY: Optional[str] = None
+    GEMINI_STT_MODEL_ID: str = "gemini-2.5-flash"
+    GEMINI_API_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
     STT_TIMEOUT_SECONDS: float = 30.0
     WHISPER_MODEL_CPU: str = "small"
     WHISPER_MODEL_GPU: str = "large-v3-turbo"
@@ -101,9 +113,14 @@ class Settings(BaseSettings):
     WHISPER_BEAM_SIZE: int = 5
     WHISPER_VAD_FILTER: bool = True
     WHISPER_INITIAL_PROMPT: Optional[str] = None
+    WHISPER_COLLOQUIAL_PROMPT: str = (
+        "استشارة طبية بالعامية المصرية والإنجليزية: عايز أحجز، عندي أعراض، يعني كده، مش عارف، إمتى"
+    )
     WHISPER_PROMPT_MAX_CHARS: int = 500
+    STT_LLM_POST_CORRECTION: bool = True
+    STT_POST_CORRECTION_MAX_TOKENS: int = 220
     MAX_AUDIO_SIZE_MB: int = 25
-    ALLOWED_AUDIO_EXTENSIONS: str = ".wav,.mp3,.m4a,.ogg,.webm,.flac,.mp4,.aac"
+    ALLOWED_AUDIO_EXTENSIONS: str = ".wav,.mp3,.m4a,.ogg,.webm,.weba,.flac,.mp4,.aac"
 
     @property
     def allowed_audio_extensions_set(self) -> set[str]:
@@ -128,6 +145,7 @@ class Settings(BaseSettings):
     SUMMARY_TEMPERATURE: float = 0.1
     BOOKING_CANDIDATES_LIMIT: int = 8
     BOOKING_REF_PREFIX: str = "DMS"
+    BOOKING_REQUIRE_PATIENT_DETAILS: bool = True
     CONVERSATION_MAX_MESSAGES_BEFORE_SUMMARY: int = 16
     CONVERSATION_WINDOW_SIZE: int = 8
 

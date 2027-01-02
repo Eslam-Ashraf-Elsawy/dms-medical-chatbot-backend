@@ -166,10 +166,19 @@ _RED_FLAG_RULES: list[tuple[str, re.Pattern]] = [
     (
         "chest_pain_with_dyspnea",
         re.compile(
-            r"(chest pain.*(shortness of breath|difficulty breathing|left arm|jaw|sweating|faint))"
-            r"|((shortness of breath|difficulty breathing).*chest pain)"
-            r"|(ألم\s+(?:في\s+)?الصدر.*(?:ضيق\s+(?:في\s+)?التنفس|تعرق|الذراع\s+الأيسر|إغماء))"
-            r"|((?:ضيق\s+(?:في\s+)?التنفس).*ألم\s+(?:في\s+)?الصدر)",
+            r"(chest pain.*(shortness of breath|difficulty breathing|can'?t breathe|left arm|left shoulder|jaw|sweating|faint))"
+            r"|((shortness of breath|difficulty breathing|can'?t breathe).*chest pain)"
+            r"|((?:ألم|وجع|حرقان|تقل|ضغط)\s+(?:شديد\s+|عندي\s+)?(?:في\s+|بـ?)?(?:ال)?صدر[هياك]?.*(?:ضيق\s+(?:في\s+)?التنفس|نفس[هياك]?\s+بيقطع|مش\s+قادر\s+(?:ي|أ|ا|ت)?اخد\s+نفس[هياك]?|مش\s+قادر\s+(?:ي|أ|ا|ت)?تنفس|كتمة\s+نفس|تعرق|الذراع\s+الأيسر|الكتف\s+الأيسر|الكتف\s+الشمال|إغماء))"
+            r"|((?:ضيق\s+(?:في\s+)?التنفس|نفس[هياك]?\s+بيقطع|مش\s+قادر\s+(?:ي|أ|ا|ت)?اخد\s+نفس[هياك]?|مش\s+قادر\s+(?:ي|أ|ا|ت)?تنفس).*(?:ألم|وجع|حرقان|تقل|ضغط)\s+(?:شديد\s+|عندي\s+)?(?:في\s+|بـ?)?(?:ال)?صدر[هياك]?)",
+            re.IGNORECASE | re.DOTALL,
+        ),
+    ),
+    (
+        "cardiac_referred_autonomic_signs",
+        re.compile(
+            r"((?:shortness of breath|difficulty breathing|palpitations|rapid heartbeat).*(?:left arm|left shoulder|shoulder blade|dizziness))"
+            r"|((?:ضيق\s+(?:في\s+)?التنفس|نفس[ي]?\s+بيقطع|ضربات\s+(?:قلب\s+)?سريعة|خفقان).*(?:الكتف\s+الشمال|الكتف\s+الأيسر|الذراع\s+الأيسر|بين\s+اللوحين))"
+            r"|((?:الكتف\s+الشمال|الكتف\s+الأيسر|الذراع\s+الأيسر).*(?:ضيق\s+(?:في\s+)?التنفس|نفس[ي]?\s+بيقطع|ضربات\s+(?:قلب\s+)?سريعة|خفقان))",
             re.IGNORECASE | re.DOTALL,
         ),
     ),

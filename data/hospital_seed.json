@@ -75,9 +75,14 @@
       "name_ar": "القاهرة",
       "city_en": "Cairo",
       "city_ar": "القاهرة",
+      "country_en": "Egypt",
+      "country_ar": "مصر",
       "address_en": "42 Abbas El-Akkad St., Nasr City, Cairo",
       "address_ar": "42 شارع عباس العقاد، مدينة نصر، القاهرة",
-      "phone": "+20-2-2401-1100",
+      "phone": "+20 10 2483 9104",
+      "latitude": 30.0561,
+      "longitude": 31.3372,
+      "country_aliases": ["egypt", "arab republic of egypt", "inside egypt", "مصر", "جمهوريه مصر", "داخل مصر"],
       "aliases": ["cairo", "nasr city", "القاهرة", "القاهره", "فرع القاهرة", "مدينة نصر"],
       "specializations": [
         "cardiology",
@@ -98,9 +103,14 @@
       "name_ar": "الإسكندرية",
       "city_en": "Alexandria",
       "city_ar": "الإسكندرية",
+      "country_en": "Egypt",
+      "country_ar": "مصر",
       "address_en": "18 Fawzi Moaz St., Smouha, Alexandria",
       "address_ar": "18 شارع فوزي معاذ، سموحة، الإسكندرية",
-      "phone": "+20-3-420-8800",
+      "phone": "+20 12 7391 4502",
+      "latitude": 31.2156,
+      "longitude": 29.9461,
+      "country_aliases": ["egypt", "arab republic of egypt", "inside egypt", "مصر", "جمهوريه مصر", "داخل مصر"],
       "aliases": ["alexandria", "alex", "smouha", "الإسكندرية", "الاسكندرية", "اسكندرية", "سموحة"],
       "specializations": [
         "cardiology",
@@ -117,19 +127,19 @@
       "name_ar": "القاهرة الجديدة",
       "city_en": "New Cairo",
       "city_ar": "القاهرة الجديدة",
+      "country_en": "Egypt",
+      "country_ar": "مصر",
       "address_en": "North 90th St., Medical Park, 5th Settlement, New Cairo",
       "address_ar": "شارع التسعين الشمالي، التجمع الخامس، القاهرة الجديدة",
-      "phone": "+20-2-2618-4400",
+      "phone": "+20 15 8420 6719",
+      "latitude": 30.0256,
+      "longitude": 31.4945,
+      "country_aliases": ["egypt", "arab republic of egypt", "inside egypt", "مصر", "جمهوريه مصر", "داخل مصر"],
       "aliases": ["new cairo", "5th settlement", "tagamoa", "القاهرة الجديدة", "التجمع", "التجمع الخامس"],
       "specializations": [
         "cardiology",
-        "neurology",
         "orthopedics",
-        "dermatology",
-        "internal_medicine",
-        "pediatrics",
-        "ophthalmology",
-        "gastroenterology"
+        "dermatology"
       ]
     },
     {
@@ -138,18 +148,64 @@
       "name_ar": "الرياض",
       "city_en": "Riyadh",
       "city_ar": "الرياض",
+      "country_en": "Saudi Arabia",
+      "country_ar": "المملكة العربية السعودية",
       "address_en": "King Fahd Rd., Al Olaya District, Riyadh",
       "address_ar": "طريق الملك فهد، حي العليا، الرياض",
-      "phone": "+966-11-460-9900",
+      "phone": "+966 55 482 9103",
+      "latitude": 24.7136,
+      "longitude": 46.6753,
+      "country_aliases": ["saudi arabia", "saudi", "ksa", "kingdom of saudi arabia", "السعودية", "السعوديه", "المملكة", "المملكه العربيه السعوديه"],
       "aliases": ["riyadh", "olaya", "الرياض", "فرع الرياض", "العليا"],
       "specializations": [
         "cardiology",
         "neurology",
+        "pulmonology",
+        "pediatrics"
+      ]
+    },
+    {
+      "code": "jeddah",
+      "name_en": "Jeddah",
+      "name_ar": "جدة",
+      "city_en": "Jeddah",
+      "city_ar": "جدة",
+      "country_en": "Saudi Arabia",
+      "country_ar": "المملكة العربية السعودية",
+      "address_en": "Prince Sultan St., Al-Rawdah District, Jeddah",
+      "address_ar": "شارع الأمير سلطان، حي الروضة، جدة",
+      "phone": "+966 50 714 8239",
+      "latitude": 21.5582,
+      "longitude": 39.1558,
+      "country_aliases": ["saudi arabia", "saudi", "ksa", "kingdom of saudi arabia", "السعودية", "السعوديه", "المملكة", "المملكه العربيه السعوديه"],
+      "aliases": ["jeddah", "al-rawdah", "madina road", "جدة", "جده", "فرع جدة", "الروضة"],
+      "specializations": [
+        "orthopedics",
+        "dermatology",
+        "ophthalmology",
+        "ent"
+      ]
+    },
+    {
+      "code": "dammam",
+      "name_en": "Dammam",
+      "name_ar": "الدمام",
+      "city_en": "Dammam",
+      "city_ar": "الدمام",
+      "country_en": "Saudi Arabia",
+      "country_ar": "المملكة العربية السعودية",
+      "address_en": "King Fahd Rd., Al-Shati District, Dammam",
+      "address_ar": "طريق الملك فهد، حي الشاطئ، الدمام",
+      "phone": "+966 54 390 6182",
+      "latitude": 26.4207,
+      "longitude": 50.0888,
+      "country_aliases": ["saudi arabia", "saudi", "ksa", "kingdom of saudi arabia", "السعودية", "السعوديه", "المملكة", "المملكه العربيه السعوديه"],
+      "aliases": ["dammam", "khobar", "eastern province", "الدمام", "الخبر", "فرع الدمام", "الشرقية"],
+      "specializations": [
+        "cardiology",
         "orthopedics",
         "internal_medicine",
-        "pulmonology",
-        "ent",
-        "pediatrics"
+        "gastroenterology"
       ]
     }
   ],
@@ -439,6 +495,94 @@
       "title_ar": "استشاري الأمراض الصدرية",
       "aliases": ["sultan", "سلطان", "سلطان العتيبي"],
       "available_days": ["Sunday", "Tuesday", "Wednesday"]
+    },
+    {
+      "code": "doc_fahad_alharbi",
+      "branch": "jeddah",
+      "specialization": "orthopedics",
+      "name_en": "Dr. Fahad Al-Harbi",
+      "name_ar": "د. فهد الحربي",
+      "title_en": "Consultant Orthopedic Surgeon",
+      "title_ar": "استشاري جراحة العظام والمفاصل",
+      "aliases": ["fahad", "alharbi", "فهد", "فهد الحربي"],
+      "available_days": ["Saturday", "Monday", "Wednesday"]
+    },
+    {
+      "code": "doc_rana_alghamdi",
+      "branch": "jeddah",
+      "specialization": "ophthalmology",
+      "name_en": "Dr. Rana Al-Ghamdi",
+      "name_ar": "د. رنا الغامدي",
+      "title_en": "Consultant Ophthalmologist",
+      "title_ar": "استشاري طب وجراحة العيون",
+      "aliases": ["rana", "alghamdi", "رنا", "رنا الغامدي"],
+      "available_days": ["Sunday", "Tuesday", "Thursday"]
+    },
+    {
+      "code": "doc_majed_alsubaie",
+      "branch": "jeddah",
+      "specialization": "ent",
+      "name_en": "Dr. Majed Al-Subaie",
+      "name_ar": "د. ماجد السبيعي",
+      "title_en": "ENT Consultant",
+      "title_ar": "استشاري الأنف والأذن والحنجرة",
+      "aliases": ["majed", "ماجد", "ماجد السبيعي"],
+      "available_days": ["Saturday", "Monday", "Thursday"]
+    },
+    {
+      "code": "doc_abeer_aldossary",
+      "branch": "jeddah",
+      "specialization": "dermatology",
+      "name_en": "Dr. Abeer Al-Dossary",
+      "name_ar": "د. عبير الدوسري",
+      "title_en": "Consultant Dermatologist",
+      "title_ar": "استشاري الأمراض الجلدية",
+      "aliases": ["abeer", "عبير", "عبير الدوسري"],
+      "available_days": ["Sunday", "Wednesday", "Thursday"]
+    },
+    {
+      "code": "doc_talal_alzahrani",
+      "branch": "dammam",
+      "specialization": "internal_medicine",
+      "name_en": "Dr. Talal Al-Zahrani",
+      "name_ar": "د. طلال الزهراني",
+      "title_en": "Consultant of Internal Medicine",
+      "title_ar": "استشاري الباطنة العامة",
+      "aliases": ["talal", "طلال", "طلال الزهراني"],
+      "available_days": ["Saturday", "Monday", "Wednesday"]
+    },
+    {
+      "code": "doc_huda_albaqami",
+      "branch": "dammam",
+      "specialization": "gastroenterology",
+      "name_en": "Dr. Huda Al-Baqami",
+      "name_ar": "د. هدى البقمي",
+      "title_en": "Consultant Gastroenterologist",
+      "title_ar": "استشاري الجهاز الهضمي والكبد",
+      "aliases": ["huda", "هدى", "هدى البقمي"],
+      "available_days": ["Sunday", "Tuesday", "Thursday"]
+    },
+    {
+      "code": "doc_saad_alshammari",
+      "branch": "dammam",
+      "specialization": "orthopedics",
+      "name_en": "Dr. Saad Al-Shammari",
+      "name_ar": "د. سعد الشمري",
+      "title_en": "Consultant Orthopedic Surgeon",
+      "title_ar": "استشاري العظام والمفاصل",
+      "aliases": ["saad", "سعد", "سعد الشمري"],
+      "available_days": ["Sunday", "Monday", "Wednesday"]
+    },
+    {
+      "code": "doc_amal_alanazi",
+      "branch": "dammam",
+      "specialization": "cardiology",
+      "name_en": "Dr. Amal Al-Anazi",
+      "name_ar": "د. أمل العنزي",
+      "title_en": "Consultant Cardiologist",
+      "title_ar": "استشاري أمراض القلب",
+      "aliases": ["amal", "أمل", "أمل العنزي"],
+      "available_days": ["Saturday", "Tuesday", "Thursday"]
     }
   ]
 }

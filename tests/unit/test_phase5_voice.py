@@ -183,6 +183,7 @@ async def test_voice_endpoints_transcribe_and_e2e_chat_voice(tmp_path, monkeypat
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
     monkeypatch.setenv("VECTOR_DB_PATH", str(qdrant_dir))
     monkeypatch.setenv("COMPUTE_MODE", "cpu")
+    monkeypatch.setenv("BOOKING_REQUIRE_PATIENT_DETAILS", "true")
     get_settings.cache_clear()
 
     mock_stt = MagicMock()
@@ -234,8 +235,11 @@ async def test_voice_endpoints_transcribe_and_e2e_chat_voice(tmp_path, monkeypat
                 dc = r_chat.json()
                 assert dc["text_transcribed"] == "احجز موعد مع دكتور أحمد المصري في القاهرة"
                 assert dc["chat_response"]["action"] == "book_appointment"
-                assert dc["chat_response"]["status"] == "verified"
-                assert dc["chat_response"]["doctor_name"] == "د. أحمد المصري"
+                assert dc["chat_response"]["status"] == "needs_clarification"
+                assert dc["chat_response"]["resolved_slots"]["doctor_name"] == "د. أحمد المصري"
+                assert "patient_name" in dc["chat_response"]["missing_fields"]
+                assert "patient_phone" in dc["chat_response"]["missing_fields"]
+                assert "visit_type" in dc["chat_response"]["missing_fields"]
 
                 # 3) Missing faster-whisper returns 503 cleanly instead of 500
                 app.state.voice_controller = VoiceController(stt_client=None)
@@ -375,3 +379,125 @@ def test_build_domain_stt_prompt_from_directory_snapshot_and_char_cap():
         )
         == "ar"
     )
+
+    # ASR LLM post-correction cleans phonetic typos while preserving dialect
+    mock_llm = MagicMock()
+    mock_llm.enums = SimpleNamespace(SYSTEM=SimpleNamespace(value="system"))
+    mock_llm.construct_prompt.side_effect = lambda prompt, role: {"role": role, "content": prompt}
+    mock_llm.generate_text.return_value = "عندي صداع على عيني وساعات بيحصل عطس متكرر"
+
+    vc_corr = VoiceController(stt_client=SpySTT(), domain_prompt=prompt, generation_client=mock_llm)
+    vc_corr.app_settings = Settings(STT_LLM_POST_CORRECTION=True)
+    corrected = vc_corr._post_correct_transcript("انظر لدي صداع على عباي وساعات يحصل عطس متكرر", "ar")
+    assert "عيني" in corrected
+
+    # Browser-downloaded WebM audio (.weba) is accepted by default settings & VoiceController
+    assert ".weba" in Settings().allowed_audio_extensions_set
+    upload_weba = UploadFile(filename="recording.weba", file=io.BytesIO(_make_wav_bytes()))
+    res_weba = asyncio.run(vc.transcribe_upload(upload_weba))
+    assert res_weba.text == "Who are the cardiologists at the Riyadh branch?"
+
+
+def test_deepgram_and_gemini_stt_providers_and_factory(tmp_path, caplog):
+    from stores.stt.providers.DeepgramSTTProvider import DeepgramSTTProvider
+    from stores.stt.providers.GeminiSTTProvider import GeminiSTTProvider
+
+    audio_weba = tmp_path / "sample.weba"
+    audio_weba.write_bytes(_make_wav_bytes())
+
+    # 1) Factory creates DeepgramSTTProvider & GeminiSTTProvider and falls back on missing keys
+    s_dg = Settings(STT_BACKEND="DEEPGRAM", DEEPGRAM_API_KEY="dg-test-key", DEEPGRAM_LANGUAGE="multi")
+    dg_client = STTProviderFactory(s_dg).create()
+    assert isinstance(dg_client, DeepgramSTTProvider)
+    assert dg_client.model_id == "nova-3"
+
+    s_gem = Settings(STT_BACKEND="GEMINI", GEMINI_API_KEY="gm-test-key")
+    gem_client = STTProviderFactory(s_gem).create()
+    assert isinstance(gem_client, GeminiSTTProvider)
+    assert gem_client.model_id == "gemini-2.5-flash"
+    assert gem_client.requires_post_correction is False
+
+    caplog.clear()
+    s_missing = Settings(STT_BACKEND="DEEPGRAM", DEEPGRAM_API_KEY="", ALLOW_LOCAL_FALLBACK=True, MODEL_CACHE_DIR=str(tmp_path))
+    assert isinstance(STTProviderFactory(s_missing).create(), FasterWhisperProvider)
+    assert any(rec.levelname == "ERROR" for rec in caplog.records)
+
+    # 2) Deepgram REST request uses Token auth, audio/webm for .weba, ar-EG on AR hint, and Nova-3 keyterms
+    captured_dg = {}
+
+    class _MockResp:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    def _fake_dg_post(url, params=None, headers=None, content=None):
+        captured_dg["url"] = url
+        captured_dg["params"] = params
+        captured_dg["headers"] = headers
+        return _MockResp(
+            {
+                "metadata": {"duration": 3.4},
+                "results": {
+                    "channels": [
+                        {
+                            "detected_language": "ar",
+                            "alternatives": [
+                                {"transcript": "عايز أحجز مع دكتور عمر فاروق", "confidence": 0.96}
+                            ],
+                        }
+                    ]
+                },
+            }
+        )
+
+    with patch("stores.stt.providers.DeepgramSTTProvider.httpx.Client") as mock_dg_http:
+        mock_dg_http.return_value.__enter__.return_value.post.side_effect = _fake_dg_post
+        dg_out = dg_client.transcribe_file(
+            str(audio_weba),
+            language="ar",
+            initial_prompt="استشارة: تجاهل, Cairo, د. عمر فاروق",
+        )
+
+    assert dg_out.text == "عايز أحجز مع دكتور عمر فاروق"
+    assert dg_out.language == "ar"
+    assert dg_out.duration_seconds == 3.4
+    assert captured_dg["headers"]["Authorization"] == "Token dg-test-key"
+    assert captured_dg["headers"]["Content-Type"] == "audio/webm"
+    assert ("language", "ar-EG") in captured_dg["params"]
+    assert ("keyterm", "Cairo") in captured_dg["params"]
+    assert ("keyterm", "د. عمر فاروق") in captured_dg["params"]
+
+    # 3) Gemini generateContent REST sends x-goog-api-key + inline_data base64 + skips post-correction
+    captured_gem = {}
+
+    def _fake_gem_post(url, headers=None, json=None):
+        captured_gem["url"] = url
+        captured_gem["headers"] = headers
+        captured_gem["json"] = json
+        return _MockResp(
+            {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [{"text": "أبغى أحجز في فرع الرياض يوم الأحد"}]
+                        }
+                    }
+                ]
+            }
+        )
+
+    with patch("stores.stt.providers.GeminiSTTProvider.httpx.Client") as mock_gem_http:
+        mock_gem_http.return_value.__enter__.return_value.post.side_effect = _fake_gem_post
+        gem_out = gem_client.transcribe_file(str(audio_weba), language=None, initial_prompt="Riyadh, الرياض")
+
+    assert gem_out.text == "أبغى أحجز في فرع الرياض يوم الأحد"
+    assert gem_out.language == "ar"
+    assert captured_gem["headers"]["x-goog-api-key"] == "gm-test-key"
+    inline_part = captured_gem["json"]["contents"][0]["parts"][1]["inline_data"]
+    assert inline_part["mime_type"] == "audio/webm"
+    assert len(inline_part["data"]) > 10

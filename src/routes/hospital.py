@@ -1,10 +1,53 @@
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field
 
 from helpers.entity_matcher import DirectoryMatcher
+from models.HospitalModel import HospitalModel
 
 hospital_router = APIRouter(prefix="/api/v1/hospital", tags=["hospital"])
+
+
+class BookingUpdateRequest(BaseModel):
+    preferred_day: Optional[str] = Field(default=None, max_length=40)
+    preferred_date: Optional[str] = Field(default=None, max_length=20)
+    patient_phone: Optional[str] = Field(default=None, max_length=40)
+    visit_type: Optional[str] = Field(default=None, max_length=32)
+
+
+def _serialize_booking_record(r) -> dict:
+    return {
+        "booking_reference": r.booking_reference,
+        "session_id": r.session_id,
+        "status": r.status,
+        "doctor_id": r.doctor_id,
+        "doctor_name_en": r.doctor.name_en if r.doctor else "",
+        "doctor_name_ar": r.doctor.name_ar if r.doctor else "",
+        "available_days": list(r.doctor.available_days or []) if r.doctor else [],
+        "specialty_id": r.specialization_id,
+        "specialty_en": r.specialization.name_en if r.specialization else "",
+        "specialty_ar": r.specialization.name_ar if r.specialization else "",
+        "branch_id": r.branch_id,
+        "branch_en": r.branch.name_en if r.branch else "",
+        "branch_ar": r.branch.name_ar if r.branch else "",
+        "branch_address_en": r.branch.address_en if r.branch else "",
+        "branch_address_ar": r.branch.address_ar if r.branch else "",
+        "branch_phone": r.branch.phone if r.branch else "",
+        "hospital_en": r.hospital.name_en if r.hospital else "",
+        "hospital_ar": r.hospital.name_ar if r.hospital else "",
+        "patient_name": r.patient_name,
+        "patient_phone": r.patient_phone,
+        "patient_age": r.patient_age,
+        "patient_location": r.patient_location,
+        "visit_type": r.visit_type,
+        "preferred_day": r.preferred_day,
+        "preferred_date": r.preferred_date,
+        "can_modify": (
+            r.status != "cancelled" and HospitalModel.can_modify_booking(r.preferred_date, min_days=2)
+        ),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    }
 
 
 @hospital_router.get("")
@@ -157,3 +200,82 @@ async def list_doctors_endpoint(
             for d in doctors
         ]
     }
+
+
+@hospital_router.get("/bookings")
+async def list_bookings_endpoint(
+    request: Request,
+    session_id: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    hospital_model = request.app.state.hospital_model
+    records = await hospital_model.list_bookings(session_id=session_id, limit=limit)
+    return {"bookings": [_serialize_booking_record(r) for r in records]}
+
+
+@hospital_router.patch("/bookings/{booking_reference}")
+async def update_booking_endpoint(
+    request: Request,
+    booking_reference: str,
+    body: BookingUpdateRequest,
+):
+    hospital_model = request.app.state.hospital_model
+    try:
+        updated = await hospital_model.update_booking(
+            booking_reference=booking_reference,
+            preferred_day=body.preferred_day,
+            preferred_date=body.preferred_date,
+            patient_phone=body.patient_phone,
+            visit_type=body.visit_type,
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code == "ALREADY_CANCELLED":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cancelled bookings cannot be modified.",
+            ) from exc
+        if code == "NEW_DATE_TOO_SOON":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="New appointment date must be at least 2 days ahead.",
+            ) from exc
+        if code == "DOCTOR_UNAVAILABLE_DAY":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Selected day is outside the doctor's available schedule.",
+            ) from exc
+        if code == "INVALID_PHONE":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid Egyptian or Saudi mobile number.",
+            ) from exc
+        if code == "INVALID_DATE":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid appointment date format (expected YYYY-MM-DD).",
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Edits and cancellations are only permitted at least 2 days (48 hours) before the appointment.",
+        ) from exc
+
+    if updated is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
+    return {"booking": _serialize_booking_record(updated)}
+
+
+@hospital_router.post("/bookings/{booking_reference}/cancel")
+async def cancel_booking_endpoint(request: Request, booking_reference: str):
+    hospital_model = request.app.state.hospital_model
+    try:
+        cancelled = await hospital_model.cancel_booking(booking_reference=booking_reference)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Edits and cancellations are only permitted at least 2 days (48 hours) before the appointment.",
+        ) from exc
+
+    if cancelled is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found.")
+    return {"booking": _serialize_booking_record(cancelled)}

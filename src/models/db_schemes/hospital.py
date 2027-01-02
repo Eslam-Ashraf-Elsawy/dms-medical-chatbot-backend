@@ -36,10 +36,15 @@ class Branch(Base):
     name_ar: Mapped[str] = mapped_column(sa.String(150), nullable=False)
     city_en: Mapped[str] = mapped_column(sa.String(100), nullable=False)
     city_ar: Mapped[str] = mapped_column(sa.String(100), nullable=False)
+    country_en: Mapped[Optional[str]] = mapped_column(sa.String(100), nullable=True)
+    country_ar: Mapped[Optional[str]] = mapped_column(sa.String(100), nullable=True)
     address_en: Mapped[str] = mapped_column(sa.String(300), nullable=False)
     address_ar: Mapped[str] = mapped_column(sa.String(300), nullable=False)
     phone: Mapped[Optional[str]] = mapped_column(sa.String(40), nullable=True)
+    latitude: Mapped[Optional[float]] = mapped_column(sa.Float, nullable=True)
+    longitude: Mapped[Optional[float]] = mapped_column(sa.Float, nullable=True)
     aliases_json: Mapped[List[str]] = mapped_column(sa.JSON, default=list, nullable=False)
+    country_aliases_json: Mapped[List[str]] = mapped_column(sa.JSON, default=list, nullable=False)
 
     hospital: Mapped["HospitalGroup"] = relationship(back_populates="branches")
     doctors: Mapped[List["Doctor"]] = relationship(
@@ -188,6 +193,13 @@ class BookingRecord(Base):
     doctor_id: Mapped[int] = mapped_column(
         sa.ForeignKey("doctors.id", ondelete="RESTRICT"), nullable=False
     )
+    patient_name: Mapped[Optional[str]] = mapped_column(sa.String(150), nullable=True)
+    patient_phone: Mapped[Optional[str]] = mapped_column(sa.String(40), nullable=True)
+    patient_age: Mapped[Optional[int]] = mapped_column(sa.Integer, nullable=True)
+    patient_location: Mapped[Optional[str]] = mapped_column(sa.String(150), nullable=True)
+    visit_type: Mapped[Optional[str]] = mapped_column(sa.String(32), nullable=True)
+    preferred_day: Mapped[Optional[str]] = mapped_column(sa.String(40), nullable=True)
+    preferred_date: Mapped[Optional[str]] = mapped_column(sa.String(20), nullable=True)
     patient_note: Mapped[Optional[str]] = mapped_column(sa.Text, nullable=True)
     status: Mapped[str] = mapped_column(sa.String(32), default="verified_ready", nullable=False)
     created_at: Mapped[datetime] = mapped_column(

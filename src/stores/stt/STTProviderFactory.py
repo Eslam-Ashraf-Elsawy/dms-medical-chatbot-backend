@@ -3,7 +3,9 @@ from typing import Optional
 
 from helpers.compute import ResolvedComputeProfile
 from helpers.config import Settings
+from stores.stt.providers.DeepgramSTTProvider import DeepgramSTTProvider
 from stores.stt.providers.FasterWhisperProvider import FasterWhisperProvider
+from stores.stt.providers.GeminiSTTProvider import GeminiSTTProvider
 from stores.stt.providers.OpenAIWhisperProvider import OpenAIWhisperProvider
 from stores.stt.STTInterface import STTInterface
 
@@ -84,6 +86,44 @@ class STTProviderFactory:
                 api_key=api_key,
                 model_id=model_id,
                 api_url=api_url,
+                timeout=self.settings.STT_TIMEOUT_SECONDS,
+                max_retries=self.settings.MAX_PROVIDER_RETRIES,
+                initial_prompt=self.settings.WHISPER_INITIAL_PROMPT,
+            )
+
+        if normalized == "DEEPGRAM":
+            api_key = (self.settings.DEEPGRAM_API_KEY or "").strip()
+            if not api_key:
+                msg = "STT_BACKEND='DEEPGRAM' selected, missing DEEPGRAM_API_KEY"
+                if self.settings.ALLOW_LOCAL_FALLBACK:
+                    logger.error("[STTConfig] %s. Falling back cleanly to LOCAL faster-whisper.", msg)
+                    return self._create_local()
+                raise ValueError(f"[STTConfig] {msg}")
+
+            return DeepgramSTTProvider(
+                api_key=api_key,
+                model_id=self.settings.DEEPGRAM_MODEL_ID,
+                api_url=self.settings.DEEPGRAM_API_URL,
+                default_language=self.settings.DEEPGRAM_LANGUAGE,
+                arabic_language=self.settings.DEEPGRAM_ARABIC_LANGUAGE,
+                timeout=self.settings.STT_TIMEOUT_SECONDS,
+                max_retries=self.settings.MAX_PROVIDER_RETRIES,
+                initial_prompt=self.settings.WHISPER_INITIAL_PROMPT,
+            )
+
+        if normalized in ("GEMINI", "GOOGLE"):
+            api_key = (self.settings.GEMINI_API_KEY or "").strip()
+            if not api_key:
+                msg = f"STT_BACKEND='{normalized}' selected, missing GEMINI_API_KEY"
+                if self.settings.ALLOW_LOCAL_FALLBACK:
+                    logger.error("[STTConfig] %s. Falling back cleanly to LOCAL faster-whisper.", msg)
+                    return self._create_local()
+                raise ValueError(f"[STTConfig] {msg}")
+
+            return GeminiSTTProvider(
+                api_key=api_key,
+                model_id=self.settings.GEMINI_STT_MODEL_ID,
+                api_base_url=self.settings.GEMINI_API_BASE_URL,
                 timeout=self.settings.STT_TIMEOUT_SECONDS,
                 max_retries=self.settings.MAX_PROVIDER_RETRIES,
                 initial_prompt=self.settings.WHISPER_INITIAL_PROMPT,

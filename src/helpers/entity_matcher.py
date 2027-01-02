@@ -1,12 +1,13 @@
 import difflib
+import math
 import re
 from dataclasses import dataclass
-from typing import Iterable, List, Optional, Sequence
+from typing import Iterable, List, Optional, Sequence, Tuple
 
 from models.db_schemes import Branch, Doctor, HospitalGroup, Specialization
 
 _HONORIFIC_RE = re.compile(
-    r"^(?:dr\.?|doctor|prof\.?|د\.?|دكتور|دكتورة|أ\.د\.?)\s+",
+    r"^(?:dr\.?|doctor|prof\.?|د\.?|الدكتور|الدكتورة|دكتور|دكتورة|أ\.د\.?)\s+",
     flags=re.IGNORECASE,
 )
 _PREFIX_RE = re.compile(r"^(?:فرع|عيادة|قسم|مستشفى|branch\s+of|branch)\s+", flags=re.IGNORECASE)
@@ -53,6 +54,18 @@ def _contains_phrase(haystack_norm: str, needle_norm: str) -> bool:
     return bool(re.search(pattern, haystack_norm))
 
 
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Compute great-circle distance in kilometers between two WGS84 coordinates."""
+    r_lat1, r_lon1, r_lat2, r_lon2 = map(math.radians, (lat1, lon1, lat2, lon2))
+    dlat = r_lat2 - r_lat1
+    dlon = r_lon2 - r_lon1
+    a = (
+        math.sin(dlat / 2) ** 2
+        + math.cos(r_lat1) * math.cos(r_lat2) * math.sin(dlon / 2) ** 2
+    )
+    return 6371.0 * 2.0 * math.asin(math.sqrt(min(1.0, max(0.0, a))))
+
+
 @dataclass
 class DirectorySnapshot:
     hospital: Optional[HospitalGroup]
@@ -68,6 +81,18 @@ class DirectoryMatcher:
     def _branch_terms(branch: Branch) -> List[str]:
         raw = [branch.code, branch.name_en, branch.name_ar, branch.city_en, branch.city_ar]
         raw.extend(branch.aliases_json or [])
+        terms = {strip_entity_prefixes(normalize_entity_text(t)) for t in raw if t}
+        terms.update({normalize_entity_text(t) for t in raw if t})
+        return sorted((t for t in terms if len(t) >= 2), key=len, reverse=True)
+
+    @staticmethod
+    def _country_terms(branch: Branch) -> List[str]:
+        raw: List[str] = []
+        if getattr(branch, "country_en", None):
+            raw.append(branch.country_en)
+        if getattr(branch, "country_ar", None):
+            raw.append(branch.country_ar)
+        raw.extend(getattr(branch, "country_aliases_json", None) or [])
         terms = {strip_entity_prefixes(normalize_entity_text(t)) for t in raw if t}
         terms.update({normalize_entity_text(t) for t in raw if t})
         return sorted((t for t in terms if len(t) >= 2), key=len, reverse=True)
@@ -127,6 +152,65 @@ class DirectoryMatcher:
             if close:
                 return term_lookup[close[0]]
         return best_branch
+
+    @classmethod
+    def find_matching_branches(
+        cls, query: Optional[str], branches: Sequence[Branch]
+    ) -> List[Branch]:
+        """
+        Resolve either a single specific city/branch OR all branches within a country/region
+        driven strictly by Branch country metadata & aliases from the database.
+        """
+        single = cls.match_branch(query, branches)
+        if single is not None:
+            return [single]
+
+        norm = strip_entity_prefixes(normalize_entity_text(query))
+        if not norm:
+            return []
+
+        matched: List[Branch] = []
+        for branch in branches:
+            terms = cls._country_terms(branch)
+            if any(norm == t or _contains_phrase(norm, t) for t in terms):
+                matched.append(branch)
+        return matched
+
+    @classmethod
+    def rank_branches_by_proximity(
+        cls,
+        user_lat: Optional[float],
+        user_lon: Optional[float],
+        branches: Sequence[Branch],
+        country_hint: Optional[str] = None,
+    ) -> List[Tuple[Branch, Optional[float]]]:
+        """
+        Rank hospital branches nearest to the user's coordinates via Haversine distance,
+        prioritizing same-country branches when `country_hint` matches DB country metadata.
+        """
+        same_country_ids: set[int] = set()
+        if country_hint:
+            same_country_ids = {b.id for b in cls.find_matching_branches(country_hint, branches)}
+
+        scored: List[Tuple[int, float, int, Branch, Optional[float]]] = []
+        for idx, branch in enumerate(branches):
+            b_lat = getattr(branch, "latitude", None)
+            b_lon = getattr(branch, "longitude", None)
+            dist: Optional[float] = None
+            if (
+                user_lat is not None
+                and user_lon is not None
+                and b_lat is not None
+                and b_lon is not None
+            ):
+                dist = round(haversine_km(float(user_lat), float(user_lon), float(b_lat), float(b_lon)), 1)
+
+            country_tier = 0 if (not same_country_ids or branch.id in same_country_ids) else 1
+            sort_dist = dist if dist is not None else 1e9
+            scored.append((country_tier, sort_dist, idx, branch, dist))
+
+        scored.sort(key=lambda item: (item[0], item[1], item[2]))
+        return [(item[3], item[4]) for item in scored]
 
     @classmethod
     def match_specialization(
@@ -197,11 +281,20 @@ class DirectoryMatcher:
         norm = normalize_entity_text(text)
         if not norm:
             return []
-        found: List[Specialization] = []
+        matched_with_pos: List[tuple[int, Specialization]] = []
         for spec in specs:
-            if any(_contains_phrase(norm, term) for term in cls._spec_terms(spec)):
-                found.append(spec)
-        return found
+            positions = []
+            for term in cls._spec_terms(spec):
+                m = re.search(
+                    rf"(?<![\w\u0621-\u064A\u0671-\u06D3]){re.escape(term)}(?![\w\u0621-\u064A\u0671-\u06D3])",
+                    norm,
+                )
+                if m:
+                    positions.append(m.start())
+            if positions:
+                matched_with_pos.append((min(positions), spec))
+        matched_with_pos.sort(key=lambda item: item[0])
+        return [spec for _, spec in matched_with_pos]
 
     @staticmethod
     def filter_by_code(items: Iterable, code: Optional[str]):

@@ -1,8 +1,39 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
+import httpx
+
 SUPPORTED_STT_LANG_CODES = {"ar", "en"}
+
+_AUDIO_MIME_MAP = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mp3",
+    ".webm": "audio/webm",
+    ".weba": "audio/webm",
+    ".ogg": "audio/ogg",
+    ".m4a": "audio/mp4",
+    ".mp4": "audio/mp4",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
+}
+_RETRYABLE_HTTP_STATUSES = {408, 429, 500, 502, 503, 504}
+
+
+def guess_audio_mime_type(audio_path: str) -> str:
+    """Map supported audio extensions (including browser-saved .weba) to canonical MIME types."""
+    ext = Path(audio_path).suffix.lower()
+    return _AUDIO_MIME_MAP.get(ext, "application/octet-stream")
+
+
+def is_retryable_httpx_error(exc: BaseException) -> bool:
+    """Return True for transient network timeouts or retryable HTTP 429/5xx statuses."""
+    if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
+        return exc.response.status_code in _RETRYABLE_HTTP_STATUSES
+    return False
 
 
 def normalize_language_hint(language: Optional[str]) -> Optional[str]:
@@ -64,6 +95,8 @@ class TranscriptionResult:
 
 class STTInterface(ABC):
     """Abstract interface for speech-to-text transcription backends."""
+
+    requires_post_correction: bool = True
 
     @abstractmethod
     def is_available(self) -> bool:

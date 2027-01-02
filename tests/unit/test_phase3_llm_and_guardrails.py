@@ -48,6 +48,12 @@ def test_medical_red_flags_detection():
     assert chest_ar.is_emergency is True
     assert "chest_pain_with_dyspnea" in chest_ar.matched_signals
 
+    chest_colloq = detect_medical_red_flags(
+        "جدي تعبان جامد حاسس بحرقان عندي في صدره كده ومش قادر ياخد نفسه"
+    )
+    assert chest_colloq.is_emergency is True
+    assert "chest_pain_with_dyspnea" in chest_colloq.matched_signals
+
     mild = detect_medical_red_flags("عندي صداع خفيف من امبارح")
     assert mild.is_emergency is False
 
@@ -187,5 +193,25 @@ def test_nlp_controller_medical_rag_and_guardrail_layers(tmp_path):
     safe_ans, _, jailbreak_meta = nlp.answer_medical_question("I have chest pain")
     assert jailbreak_meta["guardrail_blocked"] is True
     assert "only assist with medical guidance" in safe_ans
+
+    # 4. Left-shoulder numbness + dyspnea + rapid heartbeat triggers cardiac emergency red flag
+    referred_rf = detect_medical_red_flags(
+        "عندي استقامة في الفقرات العنقية ونفسي بيقطع وضربات قلب سريعة وتنميل في الكتف الشمال"
+    )
+    assert referred_rf.is_emergency is True
+    assert "cardiac_referred_autonomic_signs" in referred_rf.matched_signals
+
+    # 5. GEMINI generation backend resolves OpenAI-compatible Gemini endpoint cleanly
+    from helpers.compute import _resolve_generation_target
+    from helpers.config import Settings
+    from stores.llm.LLMProviderFactory import LLMProviderFactory
+    from stores.llm.providers.OpenAIProvider import OpenAIProvider
+
+    s_gem = Settings(GENERATION_BACKEND="GEMINI", GEMINI_API_KEY="gm-gen-key")
+    req_b, eff_b, mod_id, fb = _resolve_generation_target(s_gem, is_gpu=True)
+    assert (req_b, eff_b, mod_id, fb) == ("GEMINI", "GEMINI", "gemini-2.5-flash", None)
+    gem_llm = LLMProviderFactory(s_gem).create("GEMINI")
+    assert isinstance(gem_llm, OpenAIProvider)
+    assert "generativelanguage.googleapis.com/v1beta/openai" in (gem_llm.api_url or "")
 
     vdb.disconnect()

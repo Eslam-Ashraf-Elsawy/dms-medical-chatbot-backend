@@ -1,5 +1,6 @@
 import inspect
 import logging
+import re
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -201,10 +202,11 @@ class NLPController(BaseController):
             meta["red_flags"] = red_flag_result.matched_signals
 
         search_text = (retrieval_query or query).strip()
+        fetch_limit = max(resolved_limit + 2, 6)
         try:
             retrieved_docs = self.search_medical_kb(
                 query=search_text,
-                limit=resolved_limit,
+                limit=fetch_limit,
                 score_threshold=resolved_threshold,
                 lang=lang,
             )
@@ -223,6 +225,24 @@ class NLPController(BaseController):
                 lang, resolved_hospital, self.template_parser
             )
             return refusal, [], meta
+
+        is_admin_prep_query = bool(
+            re.search(
+                r"(?:صيام|تحليل|تحاليل|سونار|بطاقة|تأمين|هوية|تحضير|أوراق|مستندات|"
+                r"fasting|insurance|prepare|preparation|paperwork|pre-visit)",
+                query,
+                flags=re.IGNORECASE,
+            )
+        )
+        if not is_admin_prep_query:
+            clinical_docs = [
+                d
+                for d in retrieved_docs
+                if "general_triage" not in str(d.metadata.get("source", "")).lower()
+            ]
+            if clinical_docs:
+                retrieved_docs = clinical_docs
+        retrieved_docs = retrieved_docs[: max(resolved_limit, 5)]
 
         emergency_numbers = (
             self.app_settings.EMERGENCY_NUMBERS_AR

@@ -145,6 +145,16 @@ def _resolve_generation_target(
             missing_reason = f"AZURE selected, missing: {', '.join(missing)}"
         else:
             selected_model = settings.AZURE_MODEL_ID.strip()
+    elif requested == "GEMINI":
+        missing = []
+        if not (settings.GEMINI_API_KEY or "").strip():
+            missing.append("GEMINI_API_KEY")
+        if not (settings.GEMINI_MODEL_ID or "").strip():
+            missing.append("GEMINI_MODEL_ID")
+        if missing:
+            missing_reason = f"GEMINI selected, missing: {', '.join(missing)}"
+        else:
+            selected_model = settings.GEMINI_MODEL_ID.strip()
     else:
         missing_reason = f"Unknown GENERATION_BACKEND='{requested}'"
 

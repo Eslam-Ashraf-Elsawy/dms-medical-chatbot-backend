@@ -7,6 +7,7 @@ class LLMEnums(str, Enum):
     OPENAI = "OPENAI"
     COHERE = "COHERE"
     AZURE = "AZURE"
+    GEMINI = "GEMINI"
     LOCAL_FASTEMBED = "LOCAL_FASTEMBED"
 
 

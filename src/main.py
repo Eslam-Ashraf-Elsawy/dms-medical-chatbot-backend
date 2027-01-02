@@ -18,7 +18,7 @@ from helpers.middleware import (
     SecurityHeadersMiddleware,
     StructuredJsonFormatter,
 )
-from models.database import build_async_engine, build_session_factory
+from models.database import build_async_engine, build_session_factory, ensure_booking_columns
 from models.db_schemes import Base
 from models.HospitalModel import HospitalModel
 from models.SessionModel import SessionModel
@@ -50,6 +50,7 @@ async def lifespan(app: FastAPI):
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    await ensure_booking_columns(engine)
 
     async with engine.connect() as conn:
         await conn.execute(sa.text("SELECT 1"))
@@ -125,8 +126,13 @@ async def lifespan(app: FastAPI):
         directory_snapshot,
         extra_prompt=settings.WHISPER_INITIAL_PROMPT,
         max_chars=settings.WHISPER_PROMPT_MAX_CHARS,
+        colloquial_prompt=settings.WHISPER_COLLOQUIAL_PROMPT,
     )
-    voice_controller = VoiceController(stt_client=stt_client, domain_prompt=domain_stt_prompt)
+    voice_controller = VoiceController(
+        stt_client=stt_client,
+        domain_prompt=domain_stt_prompt,
+        generation_client=generation_client,
+    )
     app.state.stt_client = stt_client
     app.state.voice_controller = voice_controller
 
@@ -175,7 +181,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Session-ID", "X-Response-Type", "X-Intent", "X-Language"],
+        expose_headers=["X-Session-ID", "X-Response-Type", "X-Intent", "X-Language", "X-Emergency"],
     )
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
